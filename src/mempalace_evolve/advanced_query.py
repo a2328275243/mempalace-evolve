@@ -12,6 +12,8 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from mempalace_evolve.core.lifecycle import is_expired
+
 
 logger = logging.getLogger("mempalace.advanced_query")
 
@@ -87,7 +89,7 @@ class AdvancedQuery:
                     results["metadatas"][0] or [],
                     results["distances"][0] or [],
                 ):
-                    if dist <= threshold:
+                    if dist <= threshold and not is_expired(meta):
                         output.append({"content": doc, "metadata": meta, "distance": dist})
             return output
         return self.filter_by_metadata(
@@ -180,7 +182,7 @@ class AdvancedQuery:
             dists = results["distances"][0] or [0.0] * len(docs)
             ids = results["ids"][0] or []
             for doc, meta, dist, did in zip(docs, metas, dists, ids):
-                if dist > threshold:
+                if dist > threshold or is_expired(meta):
                     continue
 
                 # Post-filter: time range
@@ -220,7 +222,7 @@ class AdvancedQuery:
         # Optional KG expansion
         if expand_kg and output:
             try:
-                kg_extra = self._palace._kg_expand(output, seen_ids, limit)
+                kg_extra = self._palace._kg_expand(output, seen_ids, limit, room=room)
                 output.extend(kg_extra)
             except Exception:
                 pass
@@ -302,6 +304,8 @@ class AdvancedQuery:
             for i, doc_id in enumerate(results["ids"]):
                 meta = results["metadatas"][i] if results["metadatas"] else {}
                 doc = results["documents"][i] if results["documents"] else ""
+                if is_expired(meta):
+                    continue
 
                 # Post-filter: time range
                 if time_from is not None or time_to is not None:

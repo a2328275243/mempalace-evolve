@@ -310,6 +310,11 @@ def create_mcp_server(palace_path: str | None = None, wing: str = "global"):
 
 def main():
     """Entry point for mempalace-mcp command."""
+    if os.name == "nt":
+        # On Windows, loading NumPy after FastMCP starts reading stdin can block
+        # the first memory tool call. Load Chroma's native dependencies first.
+        import chromadb  # noqa: F401
+
     mcp = create_mcp_server()
     mcp.run()
 

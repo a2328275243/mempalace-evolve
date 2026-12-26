@@ -22,10 +22,7 @@ def export_json(collection, wing: str | None = None, output: str | None = None) 
         Dict with all memories.
     """
     where = {"wing": wing} if wing else None
-    try:
-        data = collection.get(where=where, include=["documents", "metadatas"])
-    except Exception:
-        data = collection.get(include=["documents", "metadatas"])
+    data = collection.get(where=where, include=["documents", "metadatas"])
 
     memories = []
     if data and data["ids"]:
@@ -53,7 +50,7 @@ def export_json(collection, wing: str | None = None, output: str | None = None) 
     }
 
     if output:
-        Path(output).write_text(json.dumps(result, ensure_ascii=False, indent=2))
+        Path(output).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         logger.info("Exported %d memories to %s", len(memories), output)
 
     return result

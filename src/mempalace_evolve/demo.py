@@ -1,8 +1,10 @@
 """mempalace demo — one-command showcase of all features."""
 
-import tempfile
 import shutil
+import tempfile
+from contextlib import ExitStack
 
+from mempalace_evolve.sdk import MemPalace
 from mempalace_evolve.terminal import (
     banner,
     step,
@@ -19,9 +21,15 @@ from mempalace_evolve.terminal import (
 
 def run_demo(keep_data: bool = False) -> None:
     """Run a self-contained demo with colored output."""
+    from mempalace_evolve.core.chroma_helper import close_client
+
     tmp = tempfile.mkdtemp(prefix="mempalace_demo_")
     try:
-        _run(tmp)
+        with ExitStack() as stack:
+            palace = MemPalace(tmp, wing="demo", llm_enabled=False)
+            stack.callback(close_client, str(palace.path / "palace"))
+            stack.enter_context(palace)
+            _run(palace)
     finally:
         if not keep_data:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -29,13 +37,9 @@ def run_demo(keep_data: bool = False) -> None:
             print(f"\n  {dim('Demo data kept at:')} {tmp}")
 
 
-def _run(palace_path: str) -> None:
-    from mempalace_evolve.sdk import MemPalace
-
+def _run(palace: MemPalace) -> None:
     print(banner("MemPalace Evolve — Self-Evolving Memory for AI Agents"))
     print(dim("  Zero config · One dependency · Works offline\n"))
-
-    palace = MemPalace(palace_path, wing="demo")
 
     # --- Step 1: Store memories ---
     print(step(1, "存储记忆 (Store Memories)"))
@@ -56,12 +60,12 @@ def _run(palace_path: str) -> None:
     # --- Step 2: Semantic search ---
     print(step(2, "语义搜索 (Semantic Search)"))
     queries = [
-        ("cross-origin request handling", "CORS"),
-        ("which database do we use", "PostgreSQL"),
-        ("how do services communicate", "RabbitMQ"),
+        "What fixed the blocked CORS requests?",
+        "Which database does the FastAPI layer use?",
+        "How do microservices handle event-driven communication?",
     ]
-    for query, expect_keyword in queries:
-        results = palace.recall(query, limit=1, threshold=1.5)
+    for query in queries:
+        results = palace.recall(query, limit=1)
         if results:
             r = results[0]
             dist = r["distance"]

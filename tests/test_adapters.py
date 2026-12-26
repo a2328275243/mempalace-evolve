@@ -1,8 +1,6 @@
 """Tests for adapters: OpenAI, REST API, MCP server."""
 
-import asyncio
 import json
-
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -166,34 +164,25 @@ class TestLangChainAdapter:
         data = json.loads(result)
         assert len(data["results"]) >= 1
         assert all(r["room"] == "config" for r in data["results"])
+        assert all(r["metadata"]["room"] == r["room"] for r in data["results"])
+        assert data["results"][0]["explanation"]["status"] == "active"
 
 
 class TestRestAPI:
     @pytest.fixture(autouse=True)
     def _check_fastapi(self, tmp_path):
-        try:
-            from fastapi.testclient import TestClient
-            from mempalace_evolve.adapters.rest_api import create_app
-            self._create_app = create_app
-            self._TestClient = TestClient
-        except (ImportError, TypeError):
-            pytest.skip("fastapi not available or incompatible version")
-            return
-        # Verify FastAPI + starlette actually work together
-        try:
-            from fastapi import FastAPI
-            FastAPI()
-        except TypeError:
-            pytest.skip("fastapi/starlette version mismatch")
-            return
+        pytest.importorskip("fastapi")
+        from fastapi.testclient import TestClient
+
+        from mempalace_evolve.adapters.rest_api import create_app
+
+        self._create_app = create_app
+        self._TestClient = TestClient
         # Smoke test: ensure TestClient routes correctly
-        try:
-            test_app = self._create_app(str(tmp_path / "rest-smoke"), wing="_smoke")
-            client = self._TestClient(test_app)
-            response = client.post("/remember", json={"content": "smoke", "room": "t"})
-            assert response.status_code == 200, response.text
-        except Exception as exc:
-            pytest.fail(f"FastAPI smoke test failed: {exc}")
+        test_app = self._create_app(str(tmp_path / "rest-smoke"), wing="_smoke")
+        client = self._TestClient(test_app)
+        response = client.post("/remember", json={"content": "smoke", "room": "t"})
+        assert response.status_code == 200, response.text
 
     def _make_client(self, tmp_palace):
         app = self._create_app(tmp_palace, wing="test_api")
@@ -303,6 +292,44 @@ class TestRestAPI:
         resp = client.post("/kg/query/service")
         assert resp.status_code == 200
         assert len(resp.json()["relations"]) >= 1
+        assert client.get("/stats").json()["kg_triples"] == 1
+
+    def test_batch_forget_deletes_requested_memories_only(self, tmp_palace):
+        client = self._make_client(tmp_palace)
+        memories = [{"content": text} for text in ("Database", "Web server", "Keep this")]
+        stored = client.post("/remember/batch", json={"memories": memories})
+        assert stored.status_code == 200
+        first, second, keep = stored.json()["ids"]
+
+        deleted = client.post("/forget/batch", json={"drawer_ids": [first, second]})
+        assert deleted.status_code == 200
+        assert deleted.json() == {
+            "results": [
+                {"drawer_id": first, "status": "deleted"},
+                {"drawer_id": second, "status": "deleted"},
+            ],
+            "count": 2,
+        }
+        remaining = client.get("/export").json()["memories"]
+        assert [memory["id"] for memory in remaining] == [keep]
+        assert client.post(f"/forget/{keep}").status_code == 200
+        assert client.get("/stats").json()["total_memories"] == 0
+
+    def test_invalid_input_rejected_before_writing_or_streaming(self, tmp_palace):
+        client = self._make_client(tmp_palace)
+        invalid_batch = [{"content": "Valid"}, {"content": "Invalid", "ttl": "bad"}]
+        for path, payload in (
+            ("/remember", {"content": "  "}),
+            ("/remember", {"content": "Valid", "tags": [" "]}),
+            ("/remember", {"content": "Valid", "ttl": True}),
+            ("/remember/batch", {"memories": invalid_batch}),
+            ("/recall", {"query": "test", "room": " "}),
+            ("/recall/batch", {"queries": ["test", " "]}),
+            ("/recall_stream", {"query": "test", "room": ""}),
+        ):
+            response = client.post(path, json=payload)
+            assert response.status_code == 422, (path, response.text)
+        assert client.get("/stats").json()["total_memories"] == 0
 
     def test_lifecycle_purge_endpoint(self, tmp_palace):
         client = self._make_client(tmp_palace)
@@ -358,45 +385,50 @@ class TestRestAPI:
 
 
 class TestMCPServer:
+    @pytest.fixture
+    def mcp_server(self, tmp_palace, monkeypatch):
+        pytest.importorskip("fastmcp")
+        from mempalace_evolve.adapters.mcp_server import create_mcp_server
+
+        monkeypatch.delenv("MEMPALACE_WING", raising=False)
+        return create_mcp_server(palace_path=tmp_palace, wing="test_mcp")
+
+    @pytest.fixture
+    def mcp_client(self, mcp_server):
+        from fastmcp import Client
+
+        return Client(mcp_server)
+
     @staticmethod
     def _tool_json(result):
-        return json.loads(result.content[0].text)
+        # Earlier FastMCP 2.x clients return a list of content blocks directly.
+        blocks = getattr(result, "content", result)
+        return json.loads(blocks[0].text)
 
-    def test_create_mcp_server(self, tmp_palace):
-        try:
-            from mempalace_evolve.adapters.mcp_server import create_mcp_server
-            mcp = create_mcp_server(palace_path=tmp_palace, wing="test_mcp")
-            assert mcp is not None
-        except ImportError:
-            pass  # fastmcp not installed
+    def test_create_mcp_server(self, mcp_server):
+        assert mcp_server is not None
+        assert mcp_server.name == "mempalace"
 
-    def test_mcp_tools_registered(self, tmp_palace):
-        try:
-            from mempalace_evolve.adapters.mcp_server import create_mcp_server
-            mcp = create_mcp_server(palace_path=tmp_palace, wing="test_mcp")
-            assert mcp.name == "mempalace"
-            tools = asyncio.run(mcp.list_tools())
+    async def test_mcp_tools_registered(self, mcp_client):
+        async with mcp_client:
+            tools = await mcp_client.list_tools()
             names = {tool.name for tool in tools}
             assert {"remember", "recall", "forget"}.issubset(names)
             assert {"batch_remember", "batch_recall", "batch_forget"}.issubset(names)
             assert {"purge_expired", "compress_old_memories", "consolidate"}.issubset(names)
-        except ImportError:
-            pass
 
-    def test_mcp_remember_forwards_sdk_metadata(self, tmp_palace):
-        try:
-            from mempalace_evolve.adapters.mcp_server import create_mcp_server
+    async def test_mcp_remember_forwards_sdk_metadata(self, tmp_palace, mcp_client):
+        async with mcp_client:
             from mempalace_evolve.sdk import MemPalace
 
-            mcp = create_mcp_server(palace_path=tmp_palace, wing="test_mcp")
-            result = asyncio.run(mcp.call_tool("remember", {
+            result = await mcp_client.call_tool("remember", {
                 "content": "MCP metadata forwarding test",
                 "room": "config",
                 "metadata": {"priority": "high"},
                 "source": "mcp-test-source",
                 "ttl": 3600,
                 "tags": ["mcp", "agent"],
-            }))
+            })
             data = self._tool_json(result)
             assert data["stored"] is True
 
@@ -408,16 +440,12 @@ class TestMCPServer:
             assert meta["source_file"] == "mcp-test-source"
             assert meta["tags"] == "mcp,agent"
             assert meta["expire_at"] > datetime.now(timezone.utc).timestamp()
-        except ImportError:
-            pass
 
-    def test_mcp_batch_memory_tools(self, tmp_palace):
-        try:
-            from mempalace_evolve.adapters.mcp_server import create_mcp_server
+    async def test_mcp_batch_memory_tools(self, tmp_palace, mcp_client):
+        async with mcp_client:
             from mempalace_evolve.sdk import MemPalace
 
-            mcp = create_mcp_server(palace_path=tmp_palace, wing="test_mcp")
-            stored = asyncio.run(mcp.call_tool("batch_remember", {
+            stored = await mcp_client.call_tool("batch_remember", {
                 "memories": [
                     {
                         "content": "MCP batch target",
@@ -433,7 +461,7 @@ class TestMCPServer:
                         "source": "mcp-batch-decision",
                     },
                 ],
-            }))
+            })
             store_data = self._tool_json(stored)
             assert store_data["stored"] == 2
 
@@ -445,34 +473,33 @@ class TestMCPServer:
             assert meta["tags"] == "mcp,batch"
             assert meta["expire_at"] > datetime.now(timezone.utc).timestamp()
 
-            recalled = asyncio.run(mcp.call_tool("batch_recall", {
+            recalled = await mcp_client.call_tool("batch_recall", {
                 "queries": ["MCP batch target"],
                 "room": "config",
                 "limit": 5,
-            }))
+            })
             recall_data = self._tool_json(recalled)
             memories = recall_data["results"][0]["memories"]
             assert len(memories) >= 1
             assert all(m["metadata"].get("room") == "config" for m in memories)
+            assert all(m["room"] == m["metadata"]["room"] for m in memories)
+            assert memories[0]["explanation"]["source"] == "mcp-batch-config"
 
-            deleted = asyncio.run(mcp.call_tool("batch_forget", {
+            deleted = await mcp_client.call_tool("batch_forget", {
                 "memory_ids": store_data["ids"],
-            }))
+            })
             delete_data = self._tool_json(deleted)
             assert delete_data["deleted"] == 2
-        except ImportError:
-            pass
+            assert col.get(ids=store_data["ids"])["ids"] == []
 
-    def test_mcp_lifecycle_purge_tool(self, tmp_palace):
-        try:
-            from mempalace_evolve.adapters.mcp_server import create_mcp_server
+    async def test_mcp_lifecycle_purge_tool(self, tmp_palace, mcp_client):
+        async with mcp_client:
             from mempalace_evolve.sdk import MemPalace
 
-            mcp = create_mcp_server(palace_path=tmp_palace, wing="test_mcp")
-            stored = asyncio.run(mcp.call_tool("remember", {
+            stored = await mcp_client.call_tool("remember", {
                 "content": "Temporary MCP lifecycle memory",
                 "room": "general",
-            }))
+            })
             drawer_id = self._tool_json(stored)["id"]
 
             palace = MemPalace(tmp_palace, wing="test_mcp")
@@ -484,12 +511,10 @@ class TestMCPServer:
             meta["enhanced_importance"] = 0.0
             col.update(ids=[drawer_id], documents=[doc], metadatas=[meta])
 
-            result = asyncio.run(mcp.call_tool("purge_expired", {
+            result = await mcp_client.call_tool("purge_expired", {
                 "ttl_days": 1,
                 "ttl_summary_days": 2,
-            }))
+            })
             data = self._tool_json(result)
             assert data["purged"] == 1
             assert drawer_id in data["purged_ids"]
-        except ImportError:
-            pass

@@ -6,8 +6,16 @@ import argparse
 import json
 import sys
 
+from mempalace_evolve.terminal import dim, red
 
-def main():
+
+def serve_main() -> None:
+    """Parse mempalace-server options with the same parser as mempalace serve."""
+    main(["serve", *sys.argv[1:]])
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Run a CLI command, defaulting to the process arguments."""
     from mempalace_evolve import __version__
 
     parser = argparse.ArgumentParser(
@@ -115,7 +123,7 @@ def main():
     p_conso.add_argument("--dry-run", action="store_true", help="Only preview what would be merged")
     p_conso.add_argument("--palace", default=None, help="Palace path")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.command is None:
         parser.print_help()
@@ -142,6 +150,17 @@ def main():
 
         ok = run_setup(wing=args.wing, palace_path=args.palace)
         sys.exit(0 if ok else 1)
+    if args.command == "serve":
+        from mempalace_evolve.adapters.rest_api import serve
+
+        serve(
+            host=args.host,
+            port=args.port,
+            palace_path=args.palace,
+            wing=args.wing,
+            api_key=args.api_key,
+        )
+        return
 
     # Commands that need a palace instance
     try:
@@ -149,8 +168,6 @@ def main():
 
         palace = MemPalace(args.palace)
     except Exception as e:
-        from mempalace_evolve.terminal import red, dim
-
         print(red(f"\n  Error: {e}"))
         print(dim("  Run 'mempalace doctor' to diagnose.\n"))
         sys.exit(1)
@@ -162,32 +179,15 @@ def main():
         results = palace.recall(args.query, limit=args.limit)
         for r in results:
             print(f"  [{r.get('distance', '?'):.3f}] {r.get('content', '')[:100]}")
-    elif args.command == "serve":
-        from mempalace_evolve.adapters.rest_api import serve
-
-        serve(
-            host=args.host,
-            port=args.port,
-            palace_path=args.palace,
-            wing=args.wing,
-            api_key=args.api_key,
-        )
     elif args.command == "evolve":
         report = palace.evolve()
         print(f"Evolution: {report['promoted']} promoted, {report['dropped']} dropped")
     elif args.command == "ingest":
         from mempalace_evolve.ingest import ingest_directory
 
-        # Create a palace instance
-        palace_kwargs = {}
-        if args.palace:
-            palace_kwargs["palace_path"] = args.palace
-        from mempalace_evolve.sdk import MemPalace
-
-        p = MemPalace(**palace_kwargs)
         summary = ingest_directory(
             args.directory,
-            p,
+            palace,
             recursive=args.recursive,
             room=args.room,
             chunk_size=args.chunk_size,
@@ -199,8 +199,7 @@ def main():
     elif args.command == "sources":
         from mempalace_evolve.ingest import list_sources
 
-        palace_path = args.palace or "."
-        sources = list_sources(palace_path)
+        sources = list_sources(str(palace.path))
         if args.action == "list":
             if not sources:
                 print("No tracked sources.")
@@ -221,7 +220,6 @@ def main():
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.command == "review":
-        due = palace.get_due_for_review()
         if args.mark:
             # Mark a specific memory as reviewed
             ok = palace.mark_reviewed(args.mark)
@@ -231,9 +229,10 @@ def main():
                 print(f"Failed to mark {args.mark} (not found)")
         else:
             # Show memories due for review
+            due = palace.get_due_for_review()
             print(f"Memories due for review: {len(due)}")
             for mem in due[: args.limit]:
-                print(f"  [{mem['interval_index']}] {mem['content'][:80]}...")
+                print(f"  [{mem['interval_days']:.2f} days] {mem['id']} {mem['content'][:80]}...")
     elif args.command == "top":
         top = palace.top_memories(args.n)
         print(f"Top {len(top)} important memories:")

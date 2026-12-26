@@ -19,6 +19,17 @@ from mempalace_evolve.core.config import get_config
 logger = logging.getLogger("mempalace.lifecycle")
 
 
+def is_expired(metadata: dict) -> bool:
+    """Exclude TTL-expired records even before lifecycle cleanup runs."""
+    expire_at = metadata.get("expire_at")
+    if expire_at is None:
+        return False
+    try:
+        return float(expire_at) <= datetime.now(timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return False
+
+
 def _safe_float(value, default: float = 0.0) -> float:
     """Safely convert a value to float, returning default on failure."""
     try:

@@ -36,7 +36,7 @@
 
 MemPalace Evolve is a local-first long-term memory layer for AI agents. It
 stores durable facts, retrieves relevant context, tracks relationships, and
-keeps each project, user, or agent isolated in its own `wing`.
+groups project memories by `wing`.
 
 It is a memory component, not a complete agent. Use it from Python, an MCP
 client, or an HTTP client.
@@ -60,6 +60,11 @@ mempalace doctor
 
 `mempalace doctor` must report memory read/write and knowledge graph checks as
 passing before you connect a client.
+
+The default semantic backend downloads Chroma's MiniLM model on first use.
+For an offline trial, set `MEMPALACE_EMBEDDING_BACKEND=hash` before starting
+the process. This uses lexical matching. Use a separate data directory for
+each embedding backend so that stored and query vectors stay compatible.
 
 ## Python SDK In 3 Minutes
 
@@ -145,12 +150,16 @@ for batch, lifecycle, review, graph, and export routes.
 
 | Concept | Meaning | Recommended convention |
 | --- | --- | --- |
-| `wing` | Hard project, user, or agent boundary | One stable identifier per tenant or project |
+| `wing` | Project label for stored memories | Use a separate palace directory for private data |
 | `room` | Category inside a wing | Use `decisions`, `architecture`, `config`, `errors`, or `general` |
 | `metadata` | Filterable structured fields | Keep values scalar and use stable keys |
 | `tags` | Comma-separated labels persisted with a memory | Use short, reusable labels such as `security` |
 | `ttl` | Lifetime in seconds for temporary information | Use it for volatile context, not core decisions |
 | `evolve()` | Scores, promotes, and cleans stored context | Run after a meaningful session or on a schedule |
+
+The knowledge graph and procedural memories are shared across wings in the
+same directory. The `errors` and `error_patterns` rooms default to procedural
+memory. Give unrelated users separate palace directories.
 
 ## A Durable Memory Workflow
 

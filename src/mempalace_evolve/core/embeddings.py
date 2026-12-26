@@ -57,6 +57,7 @@ class CachedEmbeddingFunction:
         self._backend = os.environ.get("MEMPALACE_EMBEDDING_BACKEND", "auto").strip().lower()
         self._load_time = 0.0
         self._call_count = 0
+        self._inference_error: str | None = None
 
     def _ensure_init(self):
         if self._onnx_ef is not None or self._use_fallback:
@@ -87,10 +88,17 @@ class CachedEmbeddingFunction:
 
     def __call__(self, input) -> list[list[float]]:
         self._call_count += 1
+        self._inference_error = None
         self._ensure_init()
         if self._use_fallback or self._onnx_ef is None:
             return _hash_embed(list(input))
-        return self._onnx_ef(input)
+        try:
+            return self._onnx_ef(input)
+        except Exception as exc:
+            # ONNX downloads its model on first use. Never retain a message
+            # that may contain user text, URLs or local paths.
+            self._inference_error = type(exc).__name__
+            raise
 
     def embed_query(self, input) -> list[list[float]]:
         """Embed query texts (same as __call__ for this model)."""
@@ -157,4 +165,5 @@ def get_ef_status() -> dict:
         "load_time_s": round(ef._load_time, 2) if ef else 0,
         "call_count": ef._call_count if ef else 0,
         "error": _EF_LOAD_ERROR,
+        "inference_error": ef._inference_error,
     }

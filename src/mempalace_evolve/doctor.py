@@ -1,10 +1,13 @@
 """mempalace doctor — verify installation and diagnose issues."""
 
+import shutil
 import sys
 import tempfile
-import shutil
+from contextlib import ExitStack
 
-from mempalace_evolve.terminal import bullet, fail, bold, dim, green, red, divider
+from mempalace_evolve.core.embeddings import get_ef_status
+from mempalace_evolve.sdk import MemPalace
+from mempalace_evolve.terminal import bold, bullet, dim, divider, fail, green, red
 
 
 def run_doctor() -> bool:
@@ -35,12 +38,19 @@ def run_doctor() -> bool:
 
     # 3. Read/write test
     tmp = tempfile.mkdtemp(prefix="mempalace_doctor_")
+    previous_calls = None
     try:
-        from mempalace_evolve.sdk import MemPalace
+        from mempalace_evolve.core.chroma_helper import close_client
 
-        p = MemPalace(tmp, wing="doctor")
-        p.remember("doctor test", room="test")
-        results = p.recall("doctor test", limit=1)
+        previous_calls = get_ef_status()["call_count"]
+        # Only this check uses the temporary client. Release its Windows file
+        # handles after closing the palace and before removing the directory.
+        with ExitStack() as stack:
+            p = MemPalace(tmp, wing="doctor", llm_enabled=False)
+            stack.callback(close_client, str(p.path / "palace"))
+            stack.enter_context(p)
+            p.remember("doctor test", room="test")
+            results = p.recall("doctor test", limit=1)
         if results and results[0]["content"] == "doctor test":
             print(bullet("记忆读写正常"))
             passed += 1
@@ -53,12 +63,23 @@ def run_doctor() -> bool:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+    if previous_calls is not None:
+        status = get_ef_status()
+        error = status["inference_error"]
+        if status["call_count"] > previous_calls and error:
+            print(dim(f"      ONNX 向量生成失败（{error}），首次使用需联网下载模型。"))
+            print(
+                dim(
+                    "      新库离线运行可设置 MEMPALACE_EMBEDDING_BACKEND=hash。已有库请保持原嵌入方式。"
+                )
+            )
+
     # 4. Knowledge graph test
     tmp2 = tempfile.mkdtemp(prefix="mempalace_doctor_kg_")
     try:
-        p2 = MemPalace(tmp2, wing="doctor")
-        p2.add_fact("A", "relates_to", "B")
-        rels = p2.query_entity("A")
+        with MemPalace(tmp2, wing="doctor", llm_enabled=False) as p2:
+            p2.add_fact("A", "relates_to", "B")
+            rels = p2.query_entity("A")
         if rels:
             print(bullet("知识图谱正常"))
             passed += 1
