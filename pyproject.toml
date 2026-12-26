@@ -30,6 +30,8 @@ classifiers = [
 
 dependencies = [
     "chromadb>=0.4.0",
+    # Chroma's MiniLM backend calls Tokenizer.enable_truncation and enable_padding.
+    "tokenizers>=0.13.2,<1",
     "typing-extensions>=4.0; python_version < '3.11'",
 ]
 
@@ -38,7 +40,8 @@ api = ["fastapi>=0.100.0", "uvicorn>=0.20.0"]
 mcp = ["fastmcp>=2.0.0"]
 langchain = ["langchain-core>=0.1.0"]
 all = ["mempalace-evolve[api,mcp,langchain]"]
-dev = ["mempalace-evolve[api,mcp,langchain]", "pytest>=7.0", "pytest-asyncio", "pytest-cov", "httpx", "ruff"]
+# Keep formatting and lint rules identical to the pre-commit hook.
+dev = ["mempalace-evolve[api,mcp,langchain]", "pytest>=7.0", "pytest-asyncio", "pytest-cov", "httpx", "ruff==0.9.0"]
 
 [project.urls]
 Homepage = "https://github.com/a2328275243/mempalace-evolve"
@@ -48,7 +51,7 @@ Issues = "https://github.com/a2328275243/mempalace-evolve/issues"
 
 [project.scripts]
 mempalace = "mempalace_evolve.cli:main"
-mempalace-server = "mempalace_evolve.adapters.rest_api:serve"
+mempalace-server = "mempalace_evolve.cli:serve_main"
 mempalace-mcp = "mempalace_evolve.adapters.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]

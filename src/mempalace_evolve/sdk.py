@@ -23,6 +23,7 @@ except ImportError:  # Python 3.10 compatibility
     from typing_extensions import Self
 
 from mempalace_evolve.advanced_query import AdvancedQuery
+from mempalace_evolve.core.lifecycle import is_expired
 from mempalace_evolve.models import (
     BatchRememberResult,
     BatchRecallResult,
@@ -90,7 +91,7 @@ class MemPalace:
         from mempalace_evolve.core.config import PalaceConfig
 
         if palace_path is None:
-            palace_path = Path.home() / ".mempalace"
+            palace_path = os.environ.get("MEMPALACE_ROOT") or Path.home() / ".mempalace"
         self._path = Path(palace_path).expanduser().resolve()
         self._path.mkdir(parents=True, exist_ok=True)
         self._wing = wing
@@ -111,10 +112,6 @@ class MemPalace:
                 or os.environ.get("GEMINI_API_KEY")
             )
         self._last_evolve_at: str | None = None
-        # Working memory: session-level cache to avoid repeated searches
-        self._working_memory: list[dict] = []
-        self._working_memory_topic: str = ""
-        self._working_memory_topic_words: set | None = None
         self._advanced_query: AdvancedQuery | None = None
         self._auto_evolve = auto_evolve
         self._evolve_interval = evolve_interval
@@ -207,6 +204,7 @@ class MemPalace:
         # Dedup: O(1) content_hash lookup instead of O(N) get-all
         collection = self._get_collection()
         content_hash = hashlib.md5(content.encode()).hexdigest()[:12]
+        expired_id = None
         if collection is not None:
             try:
                 existing = collection.get(
@@ -217,12 +215,14 @@ class MemPalace:
                             {"content_hash": content_hash},
                         ]
                     },
-                    include=["documents"],
+                    include=["metadatas"],
                     limit=1,
                 )
                 if existing and existing.get("ids"):
-                    logger.debug("Dedup hit: %s", existing["ids"][0])
-                    return existing["ids"][0]
+                    if not is_expired(existing["metadatas"][0]):
+                        logger.debug("Dedup hit: %s", existing["ids"][0])
+                        return existing["ids"][0]
+                    expired_id = existing["ids"][0]
             except Exception as _e:
                 logger.debug("Dedup check failed: %s", _e)
 
@@ -243,6 +243,16 @@ class MemPalace:
         # RBAC-style tags for access control labels
         if tags:
             extra_meta["tags"] = ",".join(tags)
+
+        if expired_id:
+            # Reuse the original ID so references to this fact remain valid.
+            renewal = {"expire_at": extra_meta.get("expire_at")}
+            if source:
+                renewal["source_file"] = source
+            if tags:
+                renewal["tags"] = extra_meta["tags"]
+            collection.update(ids=[expired_id], metadatas=[renewal])
+            return expired_id
 
         # --- Similarity dedup: check for similar memories BEFORE storing ---
         dedup_threshold = self._scoring_config.get("dedup_threshold", 0.85)
@@ -279,11 +289,12 @@ class MemPalace:
         if mtype == SEMANTIC and room in ("decisions", "config", "architecture"):
             self._handle_contradiction(collection, content, room, extra_meta)
 
-        # 用内容 hash 保证每条记忆有唯一 ID
-        content_hash = hashlib.md5(content.encode()).hexdigest()[:8]
-        source_key = source or f"sdk_{content_hash}"
+        # The same source can supply many different memories. Keep provenance
+        # in metadata, separate from the deterministic content-based ID.
+        source_key = f"sdk_{content_hash}"
+        extra_meta["source_file"] = source or source_key
         chunk_index = 0
-        add_drawer(
+        stored = add_drawer(
             collection,
             wing=self._wing,
             room=room,
@@ -294,6 +305,8 @@ class MemPalace:
             extra_meta=extra_meta,
             check_existing=False,
         )
+        if not stored:
+            raise StorageError("Could not store memory")
         drawer_id = _make_drawer_id(self._wing, room, source_key, chunk_index)
         logger.debug("Stored memory %s in %s/%s", drawer_id, self._wing, room)
 
@@ -326,17 +339,7 @@ class MemPalace:
         collection = self._get_collection()
         if not collection:
             return False
-        # Get current interval index
-        try:
-            data = collection.get(ids=[drawer_id], include=["metadatas"])
-            if data and data.get("metadatas"):
-                meta = data["metadatas"][0]
-                interval_idx = int(meta.get("interval_index", 0))
-                return mark_reviewed(collection, drawer_id, interval_idx)
-        except Exception as _e:
-            logger.debug("Snooze failed", exc_info=_e)
-            pass
-        return mark_reviewed(collection, drawer_id, 0)
+        return mark_reviewed(collection, drawer_id, 0, wing=self._wing)
 
     def snooze_memory(self, drawer_id: str, days: int = 1) -> bool:
         """Snooze a memory for N days.
@@ -353,7 +356,7 @@ class MemPalace:
         collection = self._get_collection()
         if not collection:
             return False
-        return snooze(collection, drawer_id, days)
+        return snooze(collection, drawer_id, days, wing=self._wing)
 
     def score_memories(self) -> dict:
         """Score all memories by importance (auto-scoring).
@@ -438,22 +441,8 @@ class MemPalace:
             raise ValidationError("Recall room must be a non-empty string when provided")
         if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
             raise ValidationError("Recall threshold must be between 0 and 1")
-        # Working memory cache: if same topic, return cached results (fast string prefix check)
-        topic_sim = 0.0
-        if self._working_memory_topic and query:
-            # Use simple Jaccard similarity on word-level trigrams for speed
-            query_words = set(query.lower().split())
-            topic_words = self._working_memory_topic_words
-            if not topic_words:
-                topic_words = set(self._working_memory_topic.lower().split())
-                self._working_memory_topic_words = topic_words
-            if query_words and topic_words:
-                intersection = query_words & topic_words
-                union = query_words | topic_words
-                topic_sim = len(intersection) / len(union) if union else 0.0
-        if topic_sim > 0.7 and self._working_memory:
-            return self._working_memory[:limit]
 
+        # Re-query even for identical text: another client can change the data or TTL.
         collection = self._get_collection()
         if collection is None:
             return []
@@ -478,7 +467,7 @@ class MemPalace:
                 dists = results["distances"][0] if results.get("distances") else [0.0] * len(docs)
                 ids = results["ids"][0] if results.get("ids") else []
                 for doc, meta, dist, did in zip(docs, metas, dists, ids):
-                    if dist <= threshold and not self._is_expired(meta):
+                    if dist <= threshold and not is_expired(meta):
                         output.append(self._make_recall_result(doc, meta, dist, did))
                         seen_ids.add(did)
         except Exception as e:
@@ -487,6 +476,8 @@ class MemPalace:
         # --- Search 2: Global procedural memories (always, regardless of wing results) ---
         try:
             proc_where = {"memory_type": PROCEDURAL}
+            if room:
+                proc_where = {"$and": [proc_where, {"room": room}]}
             proc_results = collection.query(
                 query_texts=[query],
                 n_results=limit,
@@ -506,7 +497,7 @@ class MemPalace:
                 )
                 p_ids = proc_results["ids"][0] if proc_results.get("ids") else []
                 for doc, meta, dist, did in zip(p_docs, p_metas, p_dists, p_ids):
-                    if dist <= threshold and did not in seen_ids and not self._is_expired(meta):
+                    if dist <= threshold and did not in seen_ids and not is_expired(meta):
                         # Track cross-wing hit for smart promotion
                         if meta.get("wing") != self._wing:
                             self._track_cross_wing_hit(collection, did, meta)
@@ -531,28 +522,13 @@ class MemPalace:
 
         # --- Hybrid: expand via knowledge graph ---
         if hybrid and output:
-            kg_extra = self._kg_expand(output, seen_ids, limit)
+            kg_extra = self._kg_expand(output, seen_ids, limit, room=room)
             output.extend(kg_extra)
 
         # --- Sort by composite score (recency + relevance + importance) ---
         output.sort(key=lambda x: x.get("_score", 0), reverse=True)
 
-        # --- Update working memory cache ---
-        self._working_memory = output
-        self._working_memory_topic = query
-
         return output[:limit]  # Return top-scored results up to limit
-
-    @staticmethod
-    def _is_expired(metadata: dict) -> bool:
-        """Keep TTL-expired memories out of recall until cleanup removes them."""
-        expire_at = metadata.get("expire_at")
-        if expire_at is None:
-            return False
-        try:
-            return float(expire_at) <= datetime.now(timezone.utc).timestamp()
-        except (TypeError, ValueError):
-            return False
 
     def _track_cross_wing_hit(self, collection, drawer_id: str, meta: dict):
         """Track when a memory is recalled from a different wing.
@@ -665,6 +641,7 @@ class MemPalace:
         status = metadata.get("status", "active")
         return {
             "drawer_id": drawer_id,
+            "room": metadata.get("room", "general"),
             "content": content,
             "metadata": metadata,
             "distance": distance,
@@ -673,7 +650,7 @@ class MemPalace:
             "explanation": {
                 "match_reason": "semantic_vector_similarity",
                 "source": metadata.get("source_file", ""),
-                "created_at": metadata.get("added_at", ""),
+                "created_at": metadata.get("filed_at") or metadata.get("added_at", ""),
                 "status": status,
                 "is_superseded": status == "superseded",
                 "superseded_by": metadata.get("superseded_by", ""),
@@ -724,16 +701,8 @@ class MemPalace:
             logger.debug("Contradiction detection skipped: %s", _e)
 
     def forget(self, drawer_id: str) -> bool:
-        """Delete a memory by ID."""
-        collection = self._get_collection()
-        if collection is None:
-            return False
-        try:
-            collection.delete(ids=[drawer_id])
-            return True
-        except Exception as _e:
-            logger.warning("Operation failed: %s", _e)
-            return False
+        """Delete a memory owned by this wing, returning whether it existed."""
+        return self.batch_forget([drawer_id]).deleted == 1
 
     def digest(self, conversation: str | list[dict]) -> dict:
         """Auto-extract and store knowledge from a conversation.
@@ -905,7 +874,7 @@ class MemPalace:
                 for meta in all_items["metadatas"]:
                     room = meta.get("room", "general")
                     result["rooms"][room] = result["rooms"].get(room, 0) + 1
-                    if self._is_expired(meta):
+                    if is_expired(meta):
                         result["lifecycle"]["expired"] += 1
                     else:
                         status = meta.get("status", "active")
@@ -1233,10 +1202,7 @@ class MemPalace:
     def count_triples(self) -> int:
         """Count total knowledge graph triples."""
         try:
-            from mempalace_evolve.core.knowledge_graph import KnowledgeGraph
-
-            kg = KnowledgeGraph()
-            conn = kg._conn()
+            conn = self._get_kg()._conn()
             row = conn.execute("SELECT COUNT(*) FROM triples").fetchone()
             return row[0] if row else 0
         except Exception:
@@ -1244,9 +1210,12 @@ class MemPalace:
 
     def close(self) -> None:
         """Release resources held by this palace instance."""
+        self.stop_auto_evolve()
+        if self._kg is not None:
+            self._kg.close()
         self._chroma = None
         self._kg = None
-        self.stop_auto_evolve()
+        self._advanced_query = None
 
     @property
     def _collection(self):
@@ -1307,7 +1276,9 @@ class MemPalace:
                         triples.append((subj, predicate, obj))
         return triples
 
-    def _kg_expand(self, results: list[dict], seen_ids: set, limit: int) -> list[dict]:
+    def _kg_expand(
+        self, results: list[dict], seen_ids: set, limit: int, *, room: str | None = None
+    ) -> list[dict]:
         """Expand recall results via knowledge graph relationships.
 
         Extracts entities from top results, queries KG for related entities,
@@ -1358,10 +1329,18 @@ class MemPalace:
         try:
             fetched = collection.get(ids=fetch_ids, include=["documents", "metadatas"])
             if fetched and fetched.get("documents"):
-                for doc, meta in zip(fetched["documents"], fetched["metadatas"]):
-                    if meta.get("wing") == self._wing:
+                for did, doc, meta in zip(
+                    fetched["ids"], fetched["documents"], fetched["metadatas"]
+                ):
+                    if (
+                        meta.get("wing") == self._wing
+                        and (room is None or meta.get("room") == room)
+                        and not is_expired(meta)
+                    ):
                         extra.append(
                             {
+                                "drawer_id": did,
+                                "room": meta.get("room", "general"),
                                 "content": doc,
                                 "metadata": meta,
                                 "distance": -1,  # KG-expanded, no vector distance
@@ -1446,7 +1425,7 @@ class MemPalace:
             BatchRememberResult with total/stored/duplicates/ids.
         """
         from mempalace_evolve.core.chroma_helper import batch_add_drawers, _make_drawer_id
-        from mempalace_evolve.exceptions import ValidationError
+        from mempalace_evolve.exceptions import StorageError, ValidationError
         import hashlib
 
         if not isinstance(memories, list):
@@ -1456,7 +1435,7 @@ class MemPalace:
 
         collection = self._get_collection()
         if collection is None:
-            return {"added": 0, "skipped": 0, "ids": []}
+            raise StorageError("Failed to initialize ChromaDB collection")
 
         drawers = []
         ids = []
@@ -1484,8 +1463,9 @@ class MemPalace:
             if tags_val:
                 meta["tags"] = ",".join(tags_val)
 
-            content_hash = hashlib.md5(content_text.encode()).hexdigest()[:8]
-            source_key = source or f"batch_{content_hash}"
+            content_hash = hashlib.md5(content_text.encode()).hexdigest()[:12]
+            source_key = f"sdk_{content_hash}"
+            meta["source_file"] = source or source_key
 
             drawers.append(
                 {
@@ -1502,24 +1482,27 @@ class MemPalace:
 
         added, skipped = batch_add_drawers(collection, drawers)
         return BatchRememberResult(
-            total=len(memories), stored=added, duplicates=0, ids=[i for i in ids if i]
+            total=len(memories), stored=added, duplicates=skipped, ids=[i for i in ids if i]
         )
 
     def batch_forget(self, drawer_ids) -> BatchForgetResult:
-        """Delete multiple memories in a single batch operation."""
-        collection = self._get_collection()
-        if collection is None:
-            return BatchForgetResult(requested=0, deleted=0, not_found=0)
+        """Delete only IDs owned by this wing. Count repeated IDs once."""
         if not drawer_ids:
-            return BatchForgetResult(requested=0, deleted=0, not_found=0)
+            return BatchForgetResult()
+        collection = self._get_collection()
+        requested = list(dict.fromkeys(drawer_ids))
+        if collection is None:
+            return BatchForgetResult(requested=len(requested))
         try:
-            collection.delete(ids=drawer_ids)
+            found = collection.get(ids=requested, where={"wing": self._wing}, include=[])["ids"]
+            if found:
+                collection.delete(ids=found)
             return BatchForgetResult(
-                requested=len(drawer_ids), deleted=len(drawer_ids), not_found=0
+                requested=len(requested), deleted=len(found), not_found=len(requested) - len(found)
             )
         except Exception as _e:
-            logger.debug("Count failed: %s", _e)
-            return BatchForgetResult(requested=len(drawer_ids), deleted=0, not_found=0)
+            logger.warning("Batch deletion failed: %s", _e)
+            return BatchForgetResult(requested=len(requested))
 
     def batch_recall(
         self,
@@ -1573,11 +1556,15 @@ class MemPalace:
         collection = self._get_collection()
         if collection is None:
             raise RuntimeError("ChromaDB collection not available")
+        where = {"wing": self._wing}
+        if room:
+            where = {"$and": [where, {"room": room}]}
         total = collection.count()
         offset = 0
         while offset < total:
             try:
                 batch = collection.get(
+                    where=where,
                     limit=batch_size,
                     offset=offset,
                     include=["metadatas", "documents"],
@@ -1642,7 +1629,7 @@ class MemPalace:
         """Hybrid search: semantic vector search + metadata filtering.
 
         Unlike recall(), this returns raw results without KG expansion,
-        cross-wing tracking, or working memory cache. Useful for programmatic
+        or cross-wing tracking. Useful for programmatic
         queries where you want precise control over filtering.
 
         Args:
@@ -1688,7 +1675,7 @@ class MemPalace:
             metas = results["metadatas"][0] or [{}] * len(docs)
             dists = results["distances"][0] or [0.0] * len(docs)
             for doc, meta, dist in zip(docs, metas, dists):
-                if dist <= threshold:
+                if dist <= threshold and not is_expired(meta):
                     output.append(
                         {
                             "content": doc,
@@ -1798,29 +1785,9 @@ class MemPalace:
                 expand_kg=expand_kg,
             )
         if mode == "semantic" and query:
-            # Pure semantic search — no metadata post-filter
-            collection = self._get_collection()
-            if collection is None:
-                return []
-            try:
-                results = collection.query(
-                    query_texts=[query],
-                    n_results=limit,
-                    where={"wing": self._wing},
-                )
-            except Exception as e:
-                logger.warning("semantic search failed: %s", e)
-                return []
-            output = []
-            if results and results.get("documents"):
-                for doc, meta, dist in zip(
-                    results["documents"][0] or [],
-                    results["metadatas"][0] or [],
-                    results["distances"][0] or [],
-                ):
-                    if dist <= threshold:
-                        output.append({"content": doc, "metadata": meta, "distance": dist})
-            return output
+            return self.fuzzy_search(
+                query, limit=limit, room=room, threshold=threshold, metadata_filter=metadata_filter
+            )
         # Fallback: metadata-only filter
         return self.advanced_query.filter_by_metadata(
             limit=limit,
@@ -1936,7 +1903,7 @@ class MemPalace:
 
         try:
             results = collection.get(
-                where=filter,
+                where={"$and": [{"wing": self._wing}, filter]} if filter else {"wing": self._wing},
                 limit=limit,
                 include=["metadatas", "documents"],
             )

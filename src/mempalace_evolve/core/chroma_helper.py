@@ -18,6 +18,7 @@ import chromadb
 
 from mempalace_evolve.core.config import COLLECTION_NAME, GLOBAL_CHROMA
 from mempalace_evolve.core.embeddings import get_cached_ef
+from mempalace_evolve.exceptions import StorageError
 
 logger = logging.getLogger("mempalace.chroma")
 DEFAULT_HNSW_METADATA = {
@@ -93,6 +94,19 @@ def get_collection(palace_path: str = None, create: bool = True) -> chromadb.Col
     return col
 
 
+def close_client(palace_path: str) -> None:
+    """Release an exclusively owned Chroma directory after its last user exits."""
+    with _cache_lock:
+        for create in (True, False):
+            key = f"{palace_path}:{COLLECTION_NAME}:{create}"
+            _collection_cache.pop(key, None)
+            _last_health_check.pop(key, None)
+        client = _client_cache.pop(palace_path, None)
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
+
+
 def add_drawer(
     collection,
     wing: str,
@@ -140,6 +154,8 @@ def add_drawer(
     }
     if extra_meta:
         for k, v in extra_meta.items():
+            if k in {"wing", "room", "chunk_index", "content_hash"}:
+                continue
             if isinstance(v, (int, float, bool)):
                 metadata[k] = v
             else:
@@ -169,6 +185,7 @@ def batch_add_drawers(collection, drawers: list[dict]) -> tuple[int, int]:
         return (0, 0)
 
     ids: list[str] = []
+    seen_ids: set[str] = set()
     documents: list[str] = []
     metadatas: list[dict] = []
 
@@ -181,6 +198,9 @@ def batch_add_drawers(collection, drawers: list[dict]) -> tuple[int, int]:
         extra_meta = d.get("extra_meta", {})
 
         drawer_id = _make_drawer_id(wing, room, source_file, chunk_index)
+        if drawer_id in seen_ids:
+            continue
+        seen_ids.add(drawer_id)
         ids.append(drawer_id)
 
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -196,6 +216,8 @@ def batch_add_drawers(collection, drawers: list[dict]) -> tuple[int, int]:
             "content_hash": content_hash,
         }
         for k, v in extra_meta.items():
+            if k in {"wing", "room", "chunk_index", "content_hash"}:
+                continue
             if isinstance(v, (int, float, bool)):
                 meta[k] = v
             else:
@@ -204,7 +226,7 @@ def batch_add_drawers(collection, drawers: list[dict]) -> tuple[int, int]:
         documents.append(content)
 
     added = 0
-    skipped = 0
+    skipped = len(drawers) - len(ids)
     # Chroma has max batch size ~500; filter duplicates in bulk first
     for i in range(0, len(ids), 500):
         chunk_ids = ids[i : i + 500]
@@ -214,8 +236,8 @@ def batch_add_drawers(collection, drawers: list[dict]) -> tuple[int, int]:
         try:
             existing = collection.get(ids=chunk_ids)
             existing_ids = set(existing.get("ids", []) if existing else [])
-        except Exception:
-            existing_ids = set()
+        except Exception as exc:
+            raise StorageError("Could not check for existing memories") from exc
         if existing_ids:
             filtered = [
                 (cid, cdoc, cmeta)
@@ -234,13 +256,8 @@ def batch_add_drawers(collection, drawers: list[dict]) -> tuple[int, int]:
                 metadatas=chunk_metas,
             )
             added += len(chunk_ids)
-        except Exception as e:
-            msg = str(e).lower()
-            if "already exists" in msg or "duplicate" in msg:
-                skipped += len(chunk_ids)
-            else:
-                logger.warning("batch_add_drawers chunk failed: %s", e)
-                skipped += len(chunk_ids)
+        except Exception as exc:
+            raise StorageError("Could not store memory batch") from exc
     return (added, skipped)
 
 

@@ -35,7 +35,7 @@ MemPalace 专为长期工作场景设计：
 - **🕸️ 知识图谱**：连接实体和关系，而非仅保存平面笔记
 - **📈 记忆进化**：促进有用记忆，衰减弱记忆，减少重复
 - **🔌 多适配器**：Python SDK、REST API、MCP 服务器、OpenAI 格式、LangChain 工具
-- **🏗️ 项目隔离**：使用 `wing` 名称按项目、工具或用户隔离记忆
+- **🏗️ 项目分组**：使用 `wing` 名称区分各项目的常规记忆
 
 ---
 
@@ -60,18 +60,20 @@ mempalace doctor
 ```python
 from mempalace_evolve import MemPalace
 
-memory = MemPalace("./.mempalace", wing="demo")
-
-memory.store_memory(
-    content="该项目使用两阶段检索流水线。",
-    category="architecture",
-    importance=0.8,
-)
-
-results = memory.recall("检索是如何工作的？")
-for item in results:
-    print(item.content)
+with MemPalace("./.mempalace", wing="demo") as memory:
+    memory.remember(
+        "该项目使用两阶段检索流水线。",
+        room="architecture",
+        metadata={"importance": 0.8},
+    )
+    for item in memory.recall("两阶段检索", room="architecture"):
+        print(item["content"])
 ```
+
+首次使用默认语义检索时，ChromaDB 会下载模型。离线试用可在启动前执行
+`$env:MEMPALACE_EMBEDDING_BACKEND = "hash"`（PowerShell）或
+`export MEMPALACE_EMBEDDING_BACKEND=hash`（Bash），按词和汉字匹配。
+请为不同的向量模型使用不同的数据目录，避免混用两种向量。
 
 ---
 
@@ -105,7 +107,11 @@ pip install -e ".[mcp]"
 重启客户端后即可使用记忆存储、检索、进化、审计和查询工具。
 
 - `MEMPALACE_PATH`：控制记忆数据库的存储位置
-- `MEMPALACE_WING`：隔离记忆空间，例如每个项目一个 wing
+- `MEMPALACE_WING`：指定项目分组，例如每个项目一个 wing
+
+同一数据目录下的各个 wing 共享知识图谱和程序性记忆。
+`errors` 和 `error_patterns` 房间默认存储程序性记忆。
+需要严格隔离时，请为不同项目或用户分别设置 `MEMPALACE_PATH`。
 
 ---
 

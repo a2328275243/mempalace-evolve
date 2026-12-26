@@ -81,13 +81,27 @@ class TestExportJson:
         assert result["wing"] == "nonexistent"
 
     def test_file_output(self, palace, tmp_palace):
-        palace.remember("File output test", room="general")
+        palace.remember("中文导出 🚀", room="general")
         col = _col(palace)
         out_file = Path(tmp_palace) / "export.json"
         result = export_json(col, output=str(out_file))
         assert out_file.exists()
-        parsed = json.loads(out_file.read_text())
+        parsed = json.loads(out_file.read_text(encoding="utf-8"))
         assert parsed["count"] >= 1
+        assert parsed["memories"][0]["content"] == "中文导出 🚀"
+
+    def test_failed_wing_filter_never_retries_unscoped(self, tmp_path):
+        from unittest.mock import Mock
+
+        collection = Mock()
+        collection.get.side_effect = RuntimeError("unavailable")
+        output = tmp_path / "export.json"
+        with pytest.raises(RuntimeError, match="unavailable"):
+            export_json(collection, wing="demo", output=str(output))
+        collection.get.assert_called_once_with(
+            where={"wing": "demo"}, include=["documents", "metadatas"]
+        )
+        assert not output.exists()
 
 
 # ---------------------------------------------------------------------------

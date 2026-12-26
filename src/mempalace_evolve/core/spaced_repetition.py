@@ -126,7 +126,9 @@ def get_memories_due_for_review(collection, wing: str, as_of: datetime | None = 
     return due_memories
 
 
-def mark_reviewed(collection, drawer_id: str, recall_count: int) -> bool:
+def mark_reviewed(
+    collection, drawer_id: str, recall_count: int, *, wing: str | None = None
+) -> bool:
     """Mark a memory as reviewed and schedule next review."""
     try:
         data = collection.get(ids=[drawer_id], include=["metadatas"])
@@ -134,6 +136,8 @@ def mark_reviewed(collection, drawer_id: str, recall_count: int) -> bool:
             return False
 
         meta = data["metadatas"][0]
+        if wing is not None and meta.get("wing") != wing:
+            return False
         new_recall_count = (meta.get("recall_count", 0) or 0) + 1
         next_review = calculate_next_review(None, new_recall_count)
 
@@ -150,7 +154,7 @@ def mark_reviewed(collection, drawer_id: str, recall_count: int) -> bool:
         return False
 
 
-def snooze(collection, drawer_id: str, days: int = 1) -> bool:
+def snooze(collection, drawer_id: str, days: int = 1, *, wing: str | None = None) -> bool:
     """Snooze a memory for a few days."""
     try:
         data = collection.get(ids=[drawer_id], include=["metadatas"])
@@ -158,6 +162,8 @@ def snooze(collection, drawer_id: str, days: int = 1) -> bool:
             return False
 
         meta = data["metadatas"][0]
+        if wing is not None and meta.get("wing") != wing:
+            return False
         new_review = datetime.now(timezone.utc) + timedelta(days=days)
         meta["next_review"] = new_review.isoformat()
 

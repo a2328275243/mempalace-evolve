@@ -22,3 +22,11 @@ def test_documented_sdk_example_runs(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     runpy.run_path(str(ROOT / "docs" / "examples" / "basic_usage.py"), run_name="__main__")
+
+
+def test_chinese_quickstart_stores_and_recalls_memory(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    readme = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+    snippet = readme.split("```python\n", 1)[1].split("```", 1)[0]
+    exec(compile(snippet, "README.zh-CN.md", "exec"), {})
+    assert "该项目使用两阶段检索流水线。" in capsys.readouterr().out

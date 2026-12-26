@@ -9,7 +9,8 @@ Or programmatically:
 """
 
 import secrets
-from typing import Any
+import threading
+from typing import Annotated, Any
 
 
 def create_app(palace_path: str | None = None, wing: str = "global", api_key: str | None = None):
@@ -31,7 +32,6 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
         )
 
     from mempalace_evolve.sdk import MemPalace
-    import threading
 
     palace = MemPalace(palace_path, wing=wing)
     _write_lock = threading.Lock()
@@ -56,18 +56,23 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
 
     # -- pydantic models --------------------------------------------------
 
+    # Validate before starting a batch write or sending SSE response headers.
+    Text = Annotated[str, Field(min_length=1, max_length=100_000, pattern=r"\S")]
+    Room = Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
+    Tag = Annotated[str, Field(pattern=r"\S")]
+
     class RememberRequest(BaseModel):
-        content: str = Field(min_length=1, max_length=100_000)
-        room: str = Field(default="general", min_length=1, max_length=200)
+        content: Text
+        room: Room = "general"
         metadata: dict[str, Any] | None = None
         source: str = ""
-        ttl: int | None = Field(default=None, gt=0)
-        tags: list[str] | None = None
+        ttl: Annotated[int, Field(gt=0, strict=True)] | None = None
+        tags: list[Tag] | None = None
 
     class RecallRequest(BaseModel):
-        query: str = Field(min_length=1, max_length=100_000)
+        query: Text
         limit: int = Field(default=5, ge=1, le=100)
-        room: str | None = None
+        room: Room | None = None
         threshold: float = Field(default=0.8, ge=0, le=1)
         hybrid: bool = True
 
@@ -91,13 +96,6 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
         start_entity: str
         end_entity: str
         max_depth: int = 4
-
-    class RecallStreamRequest(BaseModel):
-        query: str = Field(min_length=1, max_length=100_000)
-        limit: int = Field(default=5, ge=1, le=100)
-        room: str | None = None
-        threshold: float = Field(default=0.8, ge=0, le=1)
-        hybrid: bool = True
 
     class ScoreRequest(BaseModel):
         pass
@@ -129,12 +127,12 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
         dry_run: bool = False
 
     class BatchRememberRequest(BaseModel):
-        memories: list[dict[str, Any]] = Field(max_length=500)
+        memories: list[RememberRequest] = Field(max_length=500)
 
     class BatchRecallRequest(BaseModel):
-        queries: list[str] = Field(max_length=100)
+        queries: list[Text] = Field(max_length=100)
         limit: int = Field(default=3, ge=1, le=100)
-        room: str | None = None
+        room: Room | None = None
         threshold: float = Field(default=0.8, ge=0, le=1)
 
     class BatchForgetRequest(BaseModel):
@@ -173,14 +171,6 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
         )
         return {"results": results, "count": len(results)}
 
-    @app.post("/forget/{drawer_id}")
-    def forget(drawer_id: str):
-        with _write_lock:
-            ok = palace.forget(drawer_id)
-        if not ok:
-            raise HTTPException(404, "Memory not found")
-        return {"status": "deleted"}
-
     @app.post("/kg/add")
     def add_fact(req: FactRequest):
         with _write_lock:
@@ -211,7 +201,7 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
     # -- NEW: recall_stream (SSE) ----------------------------------------
 
     @app.post("/recall_stream")
-    async def recall_stream_endpoint(req: RecallStreamRequest):
+    async def recall_stream_endpoint(req: RecallRequest):
         """Stream recall results via SSE (Server-Sent Events)."""
 
         async def event_generator():
@@ -309,7 +299,7 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
     def batch_remember_endpoint(req: BatchRememberRequest):
         """Store multiple memories in batch."""
         with _write_lock:
-            result = palace.batch_remember(req.memories)
+            result = palace.batch_remember([_as_dict(memory) for memory in req.memories])
         return _as_dict(result)
 
     @app.post("/recall/batch")
@@ -333,20 +323,25 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
                 results.append({"drawer_id": drawer_id, "status": "deleted" if ok else "not_found"})
         return {"results": results, "count": len(results)}
 
+    # Register the variable path after /forget/batch so "batch" is never treated as an ID.
+    @app.post("/forget/{drawer_id}")
+    def forget(drawer_id: str):
+        with _write_lock:
+            ok = palace.forget(drawer_id)
+        if not ok:
+            raise HTTPException(404, "Memory not found")
+        return {"status": "deleted"}
+
     @app.get("/stats")
     def get_stats():
         """Get palace statistics."""
-        try:
-            stats = {
-                "total_memories": palace.count_memories(),
-                "rooms": palace.list_rooms(),
-                "kg_triples": palace.count_triples(),
-                "wing": palace.wing,
-                "palace_path": str(palace.path),
-            }
-        except Exception as e:
-            stats = {"error": str(e)}
-        return stats
+        return {
+            "total_memories": palace.count_memories(),
+            "rooms": palace.list_rooms(),
+            "kg_triples": palace.count_triples(),
+            "wing": palace.wing,
+            "palace_path": str(palace.path),
+        }
 
     # -- existing endpoints -----------------------------------------------
 

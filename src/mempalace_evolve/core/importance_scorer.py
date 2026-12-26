@@ -194,6 +194,7 @@ def score_all_memories(palace) -> dict[str, Any]:
         scores.append(
             {
                 "id": doc_id,
+                "content": content,
                 "score": round(score, 3),
                 "recall_count": recall_count,
                 "kg_degree": kg_degree,

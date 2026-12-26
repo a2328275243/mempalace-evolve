@@ -12,6 +12,8 @@ import logging
 import re
 from typing import Any
 
+from mempalace_evolve.core.lifecycle import is_expired
+
 logger = logging.getLogger("mempalace_evolve.core.dedup")
 
 # Default similarity threshold (0.0 - 1.0)
@@ -92,7 +94,7 @@ def find_similar_memories(
     # Build query filter
     where = {"wing": wing}
     if room:
-        where["room"] = room
+        where = {"$and": [where, {"room": room}]}
 
     try:
         # Use ChromaDB's native where filter
@@ -111,6 +113,8 @@ def find_similar_memories(
 
     similar = []
     for i, doc_id in enumerate(results["ids"][0]):
+        if is_expired(results["metadatas"][0][i]):
+            continue
         distance = results["distances"][0][i]
         # Convert distance to similarity (1 - distance, clipped to 0-1)
         similarity = max(0.0, min(1.0, 1.0 - distance))

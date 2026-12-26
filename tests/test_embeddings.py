@@ -63,6 +63,16 @@ class TestHashEmbed:
 # ---------------------------------------------------------------------------
 
 class TestCachedEmbeddingFunction:
+    def test_minilm_tokenizer_supports_chroma_preprocessing(self):
+        """Exercise the tokenizer operations Chroma needs without downloading the model."""
+        from tokenizers import Tokenizer
+        from tokenizers.models import WordLevel
+
+        tokenizer = Tokenizer(WordLevel({"[UNK]": 0}, unk_token="[UNK]"))
+        tokenizer.enable_truncation(max_length=256)
+        tokenizer.enable_padding(length=256)
+        assert len(tokenizer.encode("doctor").ids) == 256
+
     def test_singleton(self):
         ef1 = get_cached_ef()
         ef2 = get_cached_ef()

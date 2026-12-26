@@ -38,13 +38,14 @@ Usage:
 import hashlib
 import json
 import logging
-import os
 import sqlite3
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 
 from collections import OrderedDict
+
+from mempalace_evolve.core.config import GLOBAL_PALACE
 
 
 class LRUCache:
@@ -91,9 +92,7 @@ class LRUCache:
 logger = logging.getLogger("mempalace.kg")
 
 
-DEFAULT_KG_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "knowledge_graph.sqlite3"
-)
+DEFAULT_KG_PATH = str(GLOBAL_PALACE / "knowledge_graph.sqlite3")
 
 
 class KnowledgeGraph:
