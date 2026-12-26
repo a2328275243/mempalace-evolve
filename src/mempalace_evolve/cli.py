@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from pathlib import Path
 
 from mempalace_evolve.terminal import dim, red
 
@@ -40,8 +42,10 @@ def main(argv: list[str] | None = None) -> None:
     # mempalace serve --port 8765
     p_srv = sub.add_parser("serve", help="Start REST API server")
     p_srv.add_argument("--port", type=int, default=8765)
-    p_srv.add_argument("--host", default="0.0.0.0")
-    p_srv.add_argument("--wing", default="global", help="Memory wing/project name")
+    p_srv.add_argument("--host", default="127.0.0.1", help="Bind address (default: local only)")
+    p_srv.add_argument(
+        "--wing", default=os.getenv("MEMPALACE_WING", "global"), help="Memory wing/project name"
+    )
     p_srv.add_argument("--api-key", default=None, help="Require this API key in X-API-Key header")
     p_srv.add_argument("--palace", default=None, help="Palace path")
 
@@ -55,6 +59,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # mempalace doctor
     sub.add_parser("doctor", help="Verify installation and dependencies")
+    sub.add_parser("mcp-config", help="Print MCP client JSON without editing client settings")
 
     # mempalace playground
     p_pg = sub.add_parser("playground", help="Interactive memory playground")
@@ -130,6 +135,17 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     # Commands that don't need a palace instance
+    if args.command == "mcp-config":
+        from mempalace_evolve.setup_wizard import mcp_entry
+
+        path = (
+            os.getenv("MEMPALACE_PATH") or os.getenv("MEMPALACE_ROOT") or Path.home() / ".mempalace"
+        )
+        entry = mcp_entry(
+            str(Path(path).expanduser().resolve()), os.getenv("MEMPALACE_WING", "global")
+        )
+        print(json.dumps({"mcpServers": {"mempalace": entry}}, ensure_ascii=False, indent=2))
+        return
     if args.command == "demo":
         from mempalace_evolve.demo import run_demo
 
@@ -166,7 +182,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         from mempalace_evolve.sdk import MemPalace
 
-        palace = MemPalace(args.palace)
+        wing = os.getenv("MEMPALACE_WING")
+        palace = MemPalace(args.palace, wing=wing) if wing else MemPalace(args.palace)
     except Exception as e:
         print(red(f"\n  Error: {e}"))
         print(dim("  Run 'mempalace doctor' to diagnose.\n"))

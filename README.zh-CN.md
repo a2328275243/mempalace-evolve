@@ -4,6 +4,18 @@
 
 # MemPalace Evolve（记忆宫殿进化版）
 
+**[下载最新版本](https://github.com/a2328275243/mempalace-evolve/releases/latest)**
+
+Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `Portable.zip`
+后双击 `MemPalace.exe`。两个版本均内置 Python 和 MiniLM 模型，基础操作可以离线使用。
+
+1. 输入一句话，例如“订单数据保存在 PostgreSQL”，然后按回车。
+2. 输入 `/search PostgreSQL` 搜索，输入 `/help` 查看命令，输入 `/quit` 退出。
+3. 接入 AI 客户端时，在程序目录打开 PowerShell，运行 `.\MemPalace.exe mcp-config` 获取配置。
+
+安装版与免安装版默认共用 `%LOCALAPPDATA%\MemPalace Evolve\Data`。
+卸载会保留记忆。请在关闭程序后备份该目录。更多说明见包内的 `QuickStart.txt`。
+
 > 面向 AI 工具的自我进化长期记忆系统
 
 MemPalace Evolve 为 AI 助手提供了一个可以**存储事实、回忆上下文、促进有用记忆、衰减噪声记忆、解决冲突**的记忆层，并通过 Python SDK、REST API、LangChain 工具或 MCP 协议进行访问。
@@ -41,7 +53,7 @@ MemPalace 专为长期工作场景设计：
 
 ## 🚀 快速开始
 
-需要 Python 3.10+：
+从源码安装需要 Python 3.10 或更高版本。
 
 ```bash
 git clone https://github.com/a2328275243/mempalace-evolve.git

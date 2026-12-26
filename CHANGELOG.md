@@ -2,6 +2,16 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.2.0] - 2026-12-26
+
+- Download the Windows x64 installer or portable ZIP with Python and the MiniLM model included.
+- Open MemPalace.exe for an interactive memory session. Blank lines and unknown commands no longer create notes.
+- Use `mempalace mcp-config` to print the client configuration with the current executable path.
+- Prevent stale recall results, preserve different entries from a single source, and handle duplicate batch items and expired records.
+- Restore the room field in recall results, fix REST batch deletion, and correct graph counts and UTF-8 exports.
+- REST now binds to `127.0.0.1` by default. Specify `--host` explicitly for another interface and configure an API key.
+- Keep the tokenizer compatible with Chroma's MiniLM backend and isolate test data and database handles.
+
 ## [0.1.0] - 2025-07-02
 
 ### Added

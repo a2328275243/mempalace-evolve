@@ -7,6 +7,7 @@ writes MCP server config, and verifies the installation works.
 from __future__ import annotations
 
 import json
+import os
 import platform
 import shutil
 import sys
@@ -97,6 +98,16 @@ def _which(cmd: str) -> str | None:
 
 
 # ── main wizard ──────────────────────────────────────────────────
+
+
+def mcp_entry(palace_path: str, wing: str) -> dict:
+    """Use absolute paths so GUI clients can start MCP without the shell's PATH."""
+    launcher = os.getenv("MEMPALACE_LAUNCHER")
+    return {
+        "command": launcher or sys.executable,
+        "args": ["mcp"] if launcher else ["-m", "mempalace_evolve.adapters.mcp_server"],
+        "env": {"MEMPALACE_PATH": palace_path, "MEMPALACE_WING": wing},
+    }
 
 
 def run_setup(wing: str | None = None, palace_path: str | None = None) -> bool:
@@ -205,7 +216,11 @@ def run_setup(wing: str | None = None, palace_path: str | None = None) -> bool:
         resolved_path = str(Path(palace_path).resolve())
         print(bullet(f"存储路径: {resolved_path} (命令行指定)"))
     else:
-        default_path = str(_home() / ".mempalace")
+        default_path = (
+            os.getenv("MEMPALACE_PATH")
+            or os.getenv("MEMPALACE_ROOT")
+            or str(_home() / ".mempalace")
+        )
         raw = _input("记忆存储路径", default_path)
         resolved_path = str(Path(raw).resolve())
         print(bullet(f"存储路径: {resolved_path}"))
@@ -216,22 +231,7 @@ def run_setup(wing: str | None = None, palace_path: str | None = None) -> bool:
     print(step(4, "选择目标"))
     print(divider())
 
-    # Build command string
-    if mcp_cmd:
-        cmd_str = "mempalace-mcp"
-    else:
-        cmd_str = "python"
-    args_str = [] if mcp_cmd else ["-m", "mempalace_evolve.adapters.mcp_server"]
-
-    env_vars = {
-        "MEMPALACE_PATH": resolved_path,
-        "MEMPALACE_WING": wing_name,
-    }
-
-    config_entry = {"command": cmd_str}
-    if args_str:
-        config_entry["args"] = args_str
-    config_entry["env"] = env_vars
+    config_entry = mcp_entry(resolved_path, wing_name)
 
     if tools_found:
         options = list(tools_found.keys())

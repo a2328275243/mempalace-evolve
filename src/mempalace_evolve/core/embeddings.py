@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import time as _time
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("mempalace.embeddings")
@@ -72,7 +73,11 @@ class CachedEmbeddingFunction:
                 from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 
                 t0 = _time.time()
-                self._onnx_ef = ONNXMiniLM_L6_V2()
+                model = ONNXMiniLM_L6_V2()
+                model_dir = os.environ.get("MEMPALACE_MODEL_DIR")
+                if model_dir:
+                    model.DOWNLOAD_PATH = Path(model_dir).resolve()
+                self._onnx_ef = model
                 self._load_time = _time.time() - t0
                 logger.debug("ONNX embedding model loaded in %.1fs", self._load_time)
             except Exception as e:

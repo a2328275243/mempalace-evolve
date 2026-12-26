@@ -92,7 +92,7 @@ def test_cli_serve_forwards_wing(monkeypatch):
 
     assert calls == [
         {
-            "host": "0.0.0.0",
+            "host": "127.0.0.1",
             "port": 8765,
             "palace_path": "tmp-palace",
             "wing": "project-alpha",
