@@ -34,6 +34,18 @@
 
 # MemPalace Evolve
 
+**[Download for Windows x64](https://github.com/a2328275243/mempalace-evolve/releases/latest)** · [简体中文](README.zh-CN.md)
+
+Choose **Setup.exe** for a per-user installation, or extract the full
+**Portable.zip** and open `MemPalace.exe`. Both include Python and the MiniLM
+model. Type a note, then enter `/search` followed by a few words from the note.
+Type `/quit` to exit. The two packages share `%LOCALAPPDATA%\MemPalace Evolve\Data`.
+Uninstalling preserves your notes.
+
+Run `.\MemPalace.exe mcp-config` from the application folder to print an MCP
+configuration with the correct executable path. See `QuickStart.txt` for
+backup instructions and the optional local HTTP service.
+
 MemPalace Evolve is a local-first long-term memory layer for AI agents. It
 stores durable facts, retrieves relevant context, tracks relationships, and
 groups project memories by `wing`.
@@ -49,7 +61,7 @@ client, or an HTTP client.
 | MCP | Claude Code, Cursor, and other MCP clients | [MCP setup](#mcp-client-setup) |
 | REST API | Services and non-Python clients | [REST API](#rest-api) |
 
-Requires Python 3.10 or newer.
+Installing from source requires Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/a2328275243/mempalace-evolve.git

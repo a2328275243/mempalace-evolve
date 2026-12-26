@@ -31,13 +31,14 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
             "REST API requires fastapi. Install with: pip install mempalace-evolve[api]"
         )
 
+    from mempalace_evolve import __version__
     from mempalace_evolve.sdk import MemPalace
 
     palace = MemPalace(palace_path, wing=wing)
     _write_lock = threading.Lock()
     app = FastAPI(
         title="MemPalace Evolve API",
-        version="0.2.0",
+        version=__version__,
         description="Self-evolving memory palace for AI agents",
     )
 
@@ -370,7 +371,7 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
 
 
 def serve(
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     port: int = 8765,
     palace_path: str | None = None,
     wing: str = "global",

@@ -1,0 +1,53 @@
+MemPalace Evolve  |  Windows x64
+
+双击 MemPalace.exe，等待出现 mempalace> 后，逐行输入下面的示例。
+
+    这个项目使用 PostgreSQL 保存订单。
+    /search PostgreSQL
+    /fact 订单系统 使用 PostgreSQL
+    /entity 订单系统
+    /help
+    /quit
+
+普通文字会保存在本机。退出后重新打开，再输入 /search PostgreSQL 即可检索。
+程序是本地记忆工具，搜索返回保存的内容。内置 Python 与 MiniLM 模型。
+基础读写、检索、演示不需要登录、API Key 或在线下载。
+
+在程序目录打开 PowerShell，可以运行以下命令。
+
+    .\MemPalace.exe doctor
+    .\MemPalace.exe demo
+    .\MemPalace.exe mcp-config
+    .\MemPalace.exe serve
+    .\MemPalace.exe --help
+
+mcp-config 只打印配置。将其中的 mempalace 条目合入客户端的 mcpServers，
+保留其他服务器。移动程序目录后请重新生成。通过 MCP 连接的客户端可以读取、
+写入和删除该目录内的记忆，请只连接受信任的客户端。
+
+默认数据目录为 %LOCALAPPDATA%\MemPalace Evolve\Data。
+安装版与免安装版共享这个目录，卸载保留数据。关闭程序和客户端后备份整个目录。
+可在启动前设置 MEMPALACE_PATH 指向单独的数据目录。不要同时启动多个进程
+操作同一目录。若需要多客户端访问，请仅启动一个 REST 服务。
+
+Windows 10/11 x64 • 如果系统缺少 Visual C++ 运行库，请从微软安装 x64 版本。
+https://aka.ms/vc14/vc_redist.x64.exe
+
+English
+
+Extract the entire archive to a short writable path or use the installer. Open
+MemPalace.exe, enter a note, then enter /search followed by a few words from
+the note. Use /help for commands and /quit to exit. The first search loads the
+bundled MiniLM model. Basic operations work offline.
+
+Run the PowerShell commands above from the application folder. The mcp-config
+command prints the absolute path for a local MCP client. Merge the entry into
+mcpServers, retaining other entries. Only grant trusted clients access.
+The optional REST service listens on 127.0.0.1:8765 by default.
+
+Both builds use %LOCALAPPDATA%\MemPalace Evolve\Data. Uninstalling preserves
+that directory. Stop the app before backing it up. Use MEMPALACE_PATH for an
+independent store. Use one process per directory or share one REST server.
+If the Visual C++ runtime is missing, use the Microsoft x64 link above.
+
+https://github.com/a2328275243/mempalace-evolve

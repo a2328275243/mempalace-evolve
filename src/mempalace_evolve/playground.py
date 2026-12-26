@@ -2,6 +2,8 @@
 
 import cmd
 import os
+from contextlib import ExitStack
+from pathlib import Path
 
 from mempalace_evolve.terminal import (
     bold,
@@ -16,19 +18,37 @@ from mempalace_evolve.terminal import (
 class PalaceShell(cmd.Cmd):
     """Interactive memory palace shell."""
 
-    intro = bold(cyan("\n  MemPalace Playground")) + dim(
-        "\n  输入文字即存储 | /search 搜索 | /help 帮助 | /quit 退出\n"
-    )
     prompt = green("  mempalace> ")
 
     def __init__(self, palace):
         super().__init__()
         self.palace = palace
+        self.intro = bold(cyan("\n  MemPalace Playground")) + dim(
+            f"\n  存储目录  {palace.path}\n  记忆分组  {palace.wing}\n"
+            "  输入文字即存储 | /search 搜索 | /help 帮助 | /quit 退出\n"
+        )
+
+    def parseline(self, line: str):
+        """Reserve slash commands and cmdloop's EOF sentinel. Keep prose intact."""
+        text = line.strip()
+        if text == "EOF":
+            return "EOF", "", text
+        if not text.startswith("/"):
+            return None, "", text
+        name, *args = text.split(maxsplit=1)
+        return name[1:].lower(), args[0] if args else "", text
+
+    def emptyline(self):
+        """Ignore blank lines instead of repeating the previous command."""
+        return None
 
     def default(self, line: str):
-        """Any non-command input is stored as a memory."""
+        """Store prose and report unrecognized commands without saving them."""
         text = line.strip()
         if not text:
+            return
+        if text.startswith("/"):
+            print(yellow("    未知命令，请输入 /help 查看可用命令。"))
             return
         did = self.palace.remember(text, room="playground")
         print(f"    {green('✓')} 已存储 {dim(did[:20])}")
@@ -90,25 +110,22 @@ class PalaceShell(cmd.Cmd):
         print(f"      {bold('/fact')} S P O         添加知识三元组")
         print(f"      {bold('/entity')} <name>      查询实体关系")
         print(f"      {bold('/evolve')}             运行进化管道")
-        print(f"      {bold('/quit')}               退出")
+        print(f"      {bold('/quit')} 或 {bold('/exit')}      退出")
         print(f"      {dim('<任意文字>')}           直接存储为记忆")
-
-    def precmd(self, line: str) -> str:
-        """Strip leading / from commands."""
-        stripped = line.strip()
-        if stripped.startswith("/"):
-            return stripped[1:]
-        return line
 
 
 def run_playground(palace_path: str | None = None) -> None:
     """Start an interactive MemPalace session."""
+    from mempalace_evolve.core.chroma_helper import close_client
     from mempalace_evolve.sdk import MemPalace
 
-    path = palace_path or os.path.join(os.path.expanduser("~"), ".mempalace", "playground")
-    palace = MemPalace(path, wing="playground")
-    shell = PalaceShell(palace)
-    try:
-        shell.cmdloop()
-    except KeyboardInterrupt:
-        print(dim("\n    再见！"))
+    path = palace_path or os.getenv("MEMPALACE_PATH") or Path.home() / ".mempalace" / "playground"
+    wing = os.getenv("MEMPALACE_WING") or "playground"
+    with ExitStack() as stack:
+        palace = MemPalace(path, wing=wing)
+        stack.callback(close_client, str(palace.path / "palace"))
+        stack.enter_context(palace)
+        try:
+            PalaceShell(palace).cmdloop()
+        except KeyboardInterrupt:
+            print(dim("\n    再见！"))
