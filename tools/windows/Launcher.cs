@@ -84,8 +84,14 @@ internal static class Launcher {
             var info = PythonModule(module, tail);
 #if !CLI
             info.CreateNoWindow = Console.IsOutputRedirected;
+            // A windowless process does not automatically pass its standard
+            // handles to the console child. Request explicit handles and
+            // forward stdout verbatim, including the MCP JSON-lines stream.
+            info.RedirectStandardOutput = info.CreateNoWindow;
 #endif
             using (var child = Process.Start(info)) {
+                if (info.RedirectStandardOutput)
+                    child.StandardOutput.BaseStream.CopyTo(Console.OpenStandardOutput());
                 child.WaitForExit();
                 return child.ExitCode;
             }

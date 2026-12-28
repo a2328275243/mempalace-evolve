@@ -150,7 +150,7 @@ internal sealed class DesktopApp {
         };
         Btn("McpButton").Click += delegate {
             var config = new { mcpServers = new { mempalace = new {
-                command = Assembly.GetExecutingAssembly().Location, args = new[] {"mcp"},
+                command = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MemPalace-CLI.exe"), args = new[] {"mcp"},
                 env = new { MEMPALACE_PATH = Launcher.DataDirectory, MEMPALACE_WING = Launcher.Wing }
             } } };
             Copy(new JavaScriptSerializer().Serialize(config));
