@@ -43,8 +43,16 @@ Section "MemPalace"
   IfErrors install
     Goto done
   install:
-  ; Only retire the five metadata files shipped by v0.2.0. Data, user files
-  ; and any non-empty directories remain in place.
+  ; Retire only known distribution metadata. Keep user files and data.
+  !define LASTINFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.3.0.dist-info"
+  Delete "${LASTINFO}\entry_points.txt"
+  Delete "${LASTINFO}\METADATA"
+  Delete "${LASTINFO}\RECORD"
+  Delete "${LASTINFO}\WHEEL"
+  Delete "${LASTINFO}\licenses\LICENSE"
+  RMDir "${LASTINFO}\licenses"
+  RMDir "${LASTINFO}"
+  !undef LASTINFO
   !define OLDINFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.2.0.dist-info"
   Delete "${OLDINFO}\entry_points.txt"
   Delete "${OLDINFO}\METADATA"

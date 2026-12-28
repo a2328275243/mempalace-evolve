@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 [assembly: AssemblyTitle("MemPalace Evolve")]
 [assembly: AssemblyCompany("DreamSeed")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 internal static class Launcher {
     private static readonly string Exe = Assembly.GetExecutingAssembly().Location;
@@ -52,6 +52,7 @@ internal static class Launcher {
 
     internal static ProcessStartInfo Worker() {
         var info = PythonModule("mempalace_evolve.desktop", "");
+        info.EnvironmentVariables["MEMPALACE_LAUNCHER"] = Path.Combine(Root, "MemPalace-CLI.exe");
         info.WorkingDirectory = Root;
         info.CreateNoWindow = true;
         info.RedirectStandardInput = info.RedirectStandardOutput = info.RedirectStandardError = true;

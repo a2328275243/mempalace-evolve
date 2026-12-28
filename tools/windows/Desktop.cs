@@ -18,7 +18,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-internal sealed class DesktopApp {
+internal sealed partial class DesktopApp {
     internal readonly Window View;
     private readonly Bridge db = new Bridge();
     private readonly DispatcherTimer searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
@@ -83,8 +83,8 @@ internal sealed class DesktopApp {
         return time.Date == DateTime.Today ? time.ToString("HH:mm") : time.ToString(time.Year == DateTime.Now.Year ? "MM/dd" : "yyyy/MM/dd");
     }
     private void Paint(Button button, bool active) {
-        button.Background = Color(active ? "#D9EFE9" : "#00000000");
-        button.Foreground = Color(active ? "#066D60" : "#425857");
+        button.Background = Color(active ? "#215255" : "#00000000");
+        button.Foreground = Color(active ? "#77ECD0" : "#D4E5E6");
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
@@ -94,7 +94,8 @@ internal sealed class DesktopApp {
         View.MaxHeight = Math.Max(View.MinHeight, SystemParameters.WorkArea.Height);
         View.Height = Math.Min(View.Height, Math.Max(View.MinHeight, SystemParameters.WorkArea.Height - 32));
         View.Width = Math.Min(View.Width, Math.Max(View.MinWidth, SystemParameters.WorkArea.Width - 30));
-        View.Loaded += async delegate { await Execute("打开记忆库", () => LoadPage("")); };
+        BindManager();
+        View.Loaded += delegate { OpenFeature("Home"); };
         View.Closing += (s,e) => {
             if (busy) { Toast("操作正在进行，请稍后关闭。"); e.Cancel = true; }
             else if (editing && !MayDiscard()) e.Cancel = true;
@@ -119,7 +120,7 @@ internal sealed class DesktopApp {
             Show("ContentHint", length == 0);
         };
         Input("EditorTags").TextChanged += delegate { Show("TagsHint", Input("EditorTags").Text.Length == 0); };
-        Btn("NewButton").Click += delegate { Edit(null); };
+        Btn("NewButton").Click += delegate { NewNote(); };
         Btn("EditButton").Click += delegate { Edit(current); };
         Btn("SaveButton").Click += delegate { Save(); };
         Btn("CancelButton").Click += delegate { Cancel(); };
@@ -129,15 +130,15 @@ internal sealed class DesktopApp {
         Btn("CopyButton").Click += delegate { Copy(Str(current, "content")); };
         Btn("AllButton").Click += delegate { Browse("", false); };
         Btn("FavoritesButton").Click += delegate { Browse("", true); };
-        Btn("RefreshButton").Click += async delegate { await Execute("刷新", () => LoadPage(selected)); };
+        Btn("RefreshButton").Click += delegate { RefreshCurrent(); };
         Btn("KeywordButton").Click += delegate { ChangeMode(false); };
         Btn("SemanticButton").Click += delegate { ChangeMode(true); };
         Btn("ClearButton").Click += delegate { Input("SearchBox").Clear(); Input("SearchBox").Focus(); };
         Btn("NextButton").Click += delegate { offset += PageSize; Reload(); };
         Btn("PrevButton").Click += delegate { offset = Math.Max(0, offset - PageSize); Reload(); };
-        Btn("WelcomeImport").Click += delegate { Dialog(true); };
+        Btn("WelcomeImport").Click += delegate { OpenFeature("Documents"); };
         Btn("WelcomeAction").Click += delegate {
-            if (!initialized) Reload();
+            if (!initialized) OpenFeature("Home");
             else if (EmptyLibrary()) Edit(null);
             else Browse("", false);
         };
@@ -177,9 +178,10 @@ internal sealed class DesktopApp {
             searchTimer.Stop(); Search(); e.Handled = true;
         }
         if (Keyboard.Modifiers != ModifierKeys.Control) return;
-        if (e.Key == Key.N && Btn("NewButton").IsEnabled) { Edit(null); e.Handled = true; }
+        if (e.Key == Key.N && Btn("NewButton").IsEnabled) { NewNote(); e.Handled = true; }
         if (e.Key == Key.S && editing) { Save(); e.Handled = true; }
         if (e.Key == Key.F && !editing) {
+            if (page != "") Browse("",false);
             Input("SearchBox").Focus(); Input("SearchBox").SelectAll(); e.Handled = true;
         }
     }
@@ -188,6 +190,8 @@ internal sealed class DesktopApp {
         Enable("NewButton", initialized && !editing && !busy);
         Enable("Sidebar", !busy && !editing && !modal);
         Enable("RefreshButton", !editing && !busy);
+        Enable("HeaderImport", initialized && !editing && !busy);
+        Enable("FeatureHost", !busy && !modal);
         Enable("SearchPanel", initialized && !editing);
         Enable("ListPanel", !busy && !editing);
         Enable("Detail", !busy);
@@ -206,23 +210,29 @@ internal sealed class DesktopApp {
             string message = action + "失败。" + ex.Message;
             if (Visible("Overlay")) Feedback(message, true);
             else if (!initialized) {
+                SwitchPage("");
                 Show("Loading", false); Show("Welcome", true); Show("WelcomeImport", false);
                 Label("WelcomeTitle").Text = "暂时无法打开记忆库";
                 Label("WelcomeText").MaxWidth = 460;
                 Label("WelcomeText").TextWrapping = TextWrapping.Wrap;
                 Label("WelcomeText").Text = ex.Message;
                 Btn("WelcomeAction").Content = "重新连接";
+            } else if (page!="" && action=="加载"+headings[page]) {
+                Present(Stack(Blank("未能加载此页面",ex.Message,"\uE7BA"),
+                    ActionButton("重试",RefreshCurrent)));
             } else Toast(message, true);
         } finally {
             busy = false;
             Controls();
-            Label("StatusLabel").Text = initialized ? "本机存储" : "连接失败";
-            Element<System.Windows.Shapes.Ellipse>("StatusDot").Fill = Color(initialized ? "#269B7D" : "#C85843");
+            Label("StatusLabel").Text = initialized ? "本地服务" : "连接失败";
+            Element<System.Windows.Shapes.Ellipse>("StatusDot").Fill = Color(initialized ? "#57D8B4" : "#FC906D");
         }
     }
 
     private void ModeColors() {
         Paint(Btn("KeywordButton"), !semantic); Paint(Btn("SemanticButton"), semantic);
+        Btn("SemanticButton").Foreground = Color(semantic ? "#087769" : "#425857");
+        Btn("KeywordButton").Foreground = Color(!semantic ? "#087769" : "#425857");
         Btn(semantic ? "SemanticButton" : "KeywordButton").Background = Brushes.White;
         Label("SearchHint").Text = semantic ? "描述你要找的内容，按含义搜索" : "搜索记忆、分类或标签";
     }
@@ -240,17 +250,20 @@ internal sealed class DesktopApp {
         searchTimer.Stop();
     }
     private void Browse(string category, bool favorites) {
+        SwitchPage("");
         ResetFilter(category, favorites); Reload();
     }
     private async void Reload() { await Execute("加载", () => LoadPage("")); }
-    private void Search() { offset = 0; Reload(); }
+    private void Search() { if(page != "")return; offset = 0; trackQuery = true; Reload(); }
     private bool EmptyLibrary() {
         return count == 0 && !starred && room.Length == 0 && Input("SearchBox").Text.Trim().Length == 0;
     }
     private async Task LoadPage(string preferred) {
         string q = Input("SearchBox").Text.Trim();
-        var result = await db.Send(new { op="list", q=q, room=room, favorite=starred,
+        bool track = trackQuery; trackQuery = false;
+        var result = await db.Send(new { op="list", q=q, room=room, favorite=starred, track=track,
             mode=semantic ? "semantic" : "keyword", offset=offset, limit=PageSize });
+        lastRevision = Str(result,"revision");
         total = Convert.ToInt32(result["total"]);
         if (offset > 0 && offset >= total) { offset = 0; await LoadPage(preferred); return; }
         count = Convert.ToInt32(result["count"]);
@@ -461,10 +474,12 @@ internal sealed class DesktopApp {
         });
     }
     private async void Delete() {
-        if (current == null || !Confirm("确定要永久删除这条记忆吗？\n\n此操作无法撤销。")) return;
+        if (current == null || !Confirm("将这条记忆移入回收站？之后可以在回收站中恢复。")) return;
         await Execute("删除", async () => {
             await db.Send(new {op="delete", id=selected});
-            await LoadPage(""); Toast("记忆已删除");
+            await LoadPage("");
+            Label("TrashCount").Text=Str(await db.Send(new {op="dashboard"}),"trash");
+            Toast("已移入回收站");
         });
     }
     private void Copy(string text) {
@@ -485,17 +500,24 @@ internal sealed class DesktopApp {
         Label("DialogFeedback").Foreground = Color(error ? "#A34037" : "#077564");
         Show("DialogFeedback", true);
     }
-    private void Dialog(bool backup) {
+    private async void Dialog(bool backup) {
         searchTimer.Stop();
         Show("Toast",false); Show("DialogFeedback",false);
         Show("BackupPane",backup); Show("SettingsPane",!backup);
-        Label("DialogTitle").Text = backup ? "备份与导入" : "设置与帮助";
+        Label("DialogTitle").Text = backup ? "备份与恢复" : "设置与帮助";
         Label("DataPath").Text = Launcher.DataDirectory;
         Label("DataPath").ToolTip = Launcher.DataDirectory;
         Label("WingLabel").Text = "当前分组  " + Launcher.Wing;
         Show("Overlay", true); Controls(); Btn("CloseOverlay").Focus();
+        if (!backup) {
+            Label("ServiceLabel").Text = "正在检查服务…";
+            await Execute("检查服务", async () => {
+                var state = await db.Send(new {op="service_status"});
+                Label("ServiceLabel").Text = "本地服务运行中    ·    进程 " + Str(state,"pid") + "    ·    连接 " + Str(state,"clients");
+            });
+        }
     }
-    private void CloseDialog() { Show("Overlay",false); Controls(); Reload(); }
+    private void CloseDialog() { Show("Overlay",false); Controls(); RefreshCurrent(); }
     private async void Export() {
         var dialog = new SaveFileDialog {
             Title="导出当前分组的记忆", Filter="JSON 备份|*.json", AddExtension=true, DefaultExt=".json",

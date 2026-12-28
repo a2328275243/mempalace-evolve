@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 import sys
 import tempfile
 from collections import Counter
@@ -181,7 +180,10 @@ class DesktopStore:
         _prepare(text, room, self.wing, meta)
         meta["updated_at"] = _now()
         if key:
-            self.collection.update(ids=[key], documents=[text], metadatas=[meta])
+            from mempalace_evolve.library import editing
+
+            with editing(self, key, text, meta):
+                self.collection.update(ids=[key], documents=[text], metadatas=[meta])
         else:
             # Stable IDs allow edits followed by re-adding the original text.
             key = f"drawer_desktop_{uuid4().hex}"
@@ -244,26 +246,67 @@ class DesktopStore:
 
     def dispatch(self, request: dict) -> dict:
         """Execute one request. Validation failures are handled by the pipe boundary."""
+        from mempalace_evolve import library
+
         op = request.get("op")
         if op == "list":
-            return self._list(request)
+            library.auto_evolve(self)
+            result = self._list(request)
+            if request.get("q", "").strip() and request.get("track"):
+                library.record_activity(self, "搜索记忆", f"{result['total']} 条结果")
+            return result
+        if op == "locate":
+            key = request.get("id")
+            self._get(key)
+            ordered = sorted(
+                (_item(*r) for r in self._records()),
+                key=lambda row: (row["updated"], row["id"]),
+                reverse=True,
+            )
+            return {"index": next(i for i, row in enumerate(ordered) if row["id"] == key)}
         if op == "save":
-            return self._save(request)
+            result = self._save(request)
+            library.record_activity(self, "编辑记忆" if request.get("id") else "新建记忆", "")
+            return result
+        if op in {
+            "list_trash",
+            "restore",
+            "purge_trash",
+            "history",
+            "revert",
+            "dashboard",
+            "evolution",
+            "evolve",
+            "undo_evolve",
+        }:
+            return library.dispatch(self, request)
+        if op in {"graph", "graph_save", "graph_delete"}:
+            from mempalace_evolve import graph_view
+
+            return graph_view.dispatch(self, request)
+        if op == "import_documents":
+            from mempalace_evolve import document_import
+
+            result = document_import.dispatch(self, request)
+            library.record_activity(self, "导入文档", f"{result['count']} 条记忆")
+            return result
         if op in ("favorite", "delete"):
             key, text, meta = self._get(request.get("id"))
             if op == "delete":
-                if not self.palace.forget(key):
-                    raise DesktopError("无法删除这条记忆，请刷新后重试。")
-                return {}
+                return library.trash(self, key)
             if not isinstance(request.get("favorite"), bool):
                 raise DesktopError("收藏状态无效。")
             meta["favorite"] = request["favorite"]
             self.collection.update(ids=[key], metadatas=[{"favorite": meta["favorite"]}])
+            library.record_activity(self, "收藏记忆" if meta["favorite"] else "取消收藏", "")
             return {"item": _item(key, text, meta)}
-        if op == "export":
-            return self._export(_json_path(request))
-        if op == "import":
-            return self._import(_json_path(request))
+        if op in ("export", "import"):
+            handler = self._export if op == "export" else self._import
+            result = handler(_json_path(request))
+            library.record_activity(
+                self, "导出记忆" if op == "export" else "导入记忆", f"{result['count']} 条记忆"
+            )
+            return result
         if op == "health":
             from mempalace_evolve.doctor import run_doctor
 
@@ -279,7 +322,10 @@ def main() -> None:
     output = sys.stdout
     sys.stdin.reconfigure(encoding="utf-8-sig")
     output.reconfigure(encoding="utf-8")
-    palace = None
+    from mempalace_evolve.desktop import DesktopError as WorkerError
+    from mempalace_evolve.local_service import DesktopClient
+
+    client = None
     with redirect_stdout(sys.stderr):
         try:
             for line in sys.stdin:
@@ -290,13 +336,16 @@ def main() -> None:
                     if request.get("op") == "quit":
                         print('{"ok":true}', file=output, flush=True)
                         break
-                    if palace is None:
-                        path = os.getenv("MEMPALACE_PATH") or os.getenv("MEMPALACE_ROOT")
-                        wing = os.getenv("MEMPALACE_WING") or "global"
-                        palace = MemPalace(path, wing=wing, llm_enabled=False)
-                    result = DesktopStore(palace).dispatch(request)
+                    if str(request.get("op", "")).startswith("client_"):
+                        from mempalace_evolve import client_setup
+
+                        result = client_setup.dispatch(None, request)
+                    else:
+                        if client is None:
+                            client = DesktopClient()
+                        result = client.dispatch(request)
                     response = {"ok": True, **result}
-                except DesktopError as exc:
+                except (DesktopError, WorkerError) as exc:
                     response = {"ok": False, "error": str(exc)}
                 except json.JSONDecodeError:
                     response = {"ok": False, "error": "请求格式不正确。"}
@@ -306,11 +355,8 @@ def main() -> None:
                     response = {"ok": False, "error": "操作失败，请检查数据目录或运行本机自检。"}
                 print(json.dumps(response, ensure_ascii=False), file=output, flush=True)
         finally:
-            if palace is not None:
-                from mempalace_evolve.core.chroma_helper import close_client
-
-                palace.close()
-                close_client(str(palace.path / "palace"))
+            if client is not None:
+                client.close()
 
 
 if __name__ == "__main__":

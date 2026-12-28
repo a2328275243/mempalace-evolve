@@ -36,19 +36,25 @@
 
 **[Download for Windows x64](https://github.com/a2328275243/mempalace-evolve/releases/latest)** · [简体中文](README.zh-CN.md)
 
-![Windows desktop library with sample notes](docs/windows-library.png)
+![Windows desktop dashboard with sample data](docs/windows-dashboard.png)
 
 Choose **Setup.exe** for a per-user installation, or extract the full
 **Portable.zip** and open `MemPalace.exe`. Both include Python and the MiniLM
 model. Click **新建记忆** to write a note, choose a category, and select **保存记忆**.
-The desktop interface is in Chinese. Find notes with keyword or semantic search,
-star important notes, and export or import JSON from **备份与导入**.
-The two packages share `%LOCALAPPDATA%\MemPalace Evolve\Data` with v0.2.0.
+The desktop interface is in Chinese. Drop documents into the library, explore
+graph relationships, review evolution proposals and restore edits or deleted
+notes. **备份与恢复** offers full ZIP snapshots and JSON note transfers.
+The two packages share `%LOCALAPPDATA%\MemPalace Evolve\Data` with v0.2 and v0.3.
 Uninstalling preserves your notes.
 
-In **设置与帮助**, click **复制配置** to copy MCP settings. Close the desktop
-app before connecting another client to the same data. The terminal
-interface is available via `MemPalace-CLI.exe`. See `QuickStart.txt` for details.
+Use **AI 客户端** to preview and confirm local MCP configuration. Desktop, MCP
+and REST now share a local service. Close those clients before opening the same
+directory with a direct SDK instance or the legacy terminal, `MemPalace-CLI.exe`.
+See `QuickStart.txt` for details.
+
+![Interactive graph with sample data](docs/windows-graph.png)
+
+[Library and revision history](docs/desktop-library.md) · [File import and MCP clients](docs/desktop-import-and-clients.md) · [Shared service and full backups](docs/local-service.md)
 
 MemPalace Evolve is a local-first long-term memory layer for AI agents. It
 stores durable facts, retrieves relevant context, tracks relationships, and

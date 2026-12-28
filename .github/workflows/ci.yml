@@ -99,6 +99,7 @@ jobs:
         run: |
           pip install twine
           twine check dist/*
+          python tools/verify_dist.py dist
 
   release:
     needs: build
@@ -115,7 +116,9 @@ jobs:
         run: pip install build
       - name: Build package
         run: python -m build
-      - name: Create GitHub Release
+      - name: Check package contents before publishing
+        run: python tools/verify_dist.py dist
+      - name: Upload verified packages
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

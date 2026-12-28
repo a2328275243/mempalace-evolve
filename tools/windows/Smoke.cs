@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 internal static class Smoke {
     private const string First = "订单数据库使用 PostgreSQL。";
@@ -27,6 +28,46 @@ internal static class Smoke {
 
     private static bool Count(int expected) {
         return Control<TextBlock>("CountLabel").Text.Trim() == expected.ToString();
+    }
+
+    private static T Find<T>(DependencyObject parent, Func<T,bool> match) where T : FrameworkElement {
+        var item = parent as T;
+        if (item != null && match(item)) return item;
+        for (int i=0; i<VisualTreeHelper.GetChildrenCount(parent); i++) {
+            var found=Find<T>(VisualTreeHelper.GetChild(parent,i),match);
+            if (found!=null) return found;
+        }
+        return null;
+    }
+    private static T Widget<T>(string name) where T:FrameworkElement {
+        return Find<T>(Control<ContentControl>("FeatureHost"),w=>w.Name==name);
+    }
+    private static bool Contains(string text) {
+        return Find<TextBlock>(Control<ContentControl>("FeatureHost"),w=>w.Text.Contains(text))!=null;
+    }
+    private static async Task ManagementPages() {
+        await Invoke("HistoryButton");
+        await Until("old version visible",()=>Ready("NewButton") && Contains(First));
+        await Invoke("EvolutionButton");
+        await Until("evolution preview",()=>Ready("NewButton") && Contains("优先收藏"));
+        await Invoke("TrashButton");
+        await Until("trash",()=>Ready("NewButton") && Contains("回收站是空的"));
+        await Invoke("ClientsButton");
+        await Until("five client targets",()=>Ready("NewButton") && Contains("Claude Desktop") &&
+            Contains("Cursor") && Contains("Codex") && Contains("Claude Code") && Contains("Copilot"));
+        await Invoke("GraphButton");
+        await Until("graph loaded",()=>Ready("NewButton") && Widget<Button>("AddRelation")!=null);
+        Widget<Button>("AddRelation").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("graph editor",()=>Widget<TextBox>("GraphSubject")!=null);
+        Widget<TextBox>("GraphSubject").Text="订单";
+        Widget<TextBox>("GraphRelation").Text="使用";
+        Widget<TextBox>("GraphObject").Text="PostgreSQL";
+        Widget<Button>("SaveRelation").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("graph edge and linked memory",()=>Ready("NewButton") && Contains("1 条关联") && Contains(Edited));
+        await Invoke("DocumentsButton");
+        await Until("document queue",()=>Ready("NewButton") && Widget<Button>("PickDocuments")!=null);
+        await Invoke("HomeButton");
+        await Until("dashboard totals",()=>Ready("NewButton") && Count(2) && Contains("分类分布") && Contains("近 7 天趋势"));
     }
 
     private static bool Detail(string content) {
@@ -101,10 +142,12 @@ internal static class Smoke {
         await Open(2);
         await Invoke("FavoritesButton");
         await Until("favorite survived restart", () => Count(1) && Detail(Edited));
+        await ManagementPages();
         await Invoke("AllButton");
         await Until("all records survived restart", () => Count(2));
         await Invoke("BackupButton");
-        await Until("backup options", () => Ready("ImportButton") && Ready("ExportButton"));
+        await Until("backup options", () => Ready("ImportButton") && Ready("ExportButton") &&
+            Ready("FullBackupButton") && Ready("RestoreFullButton"));
         await Invoke("CloseOverlay");
         await Invoke("SettingsButton");
         await Invoke("HealthButton");
@@ -125,6 +168,9 @@ internal static class Smoke {
         Environment.SetEnvironmentVariable("MEMPALACE_PATH", dir);
         Environment.SetEnvironmentVariable("MEMPALACE_WING", "desktop-test");
         Environment.SetEnvironmentVariable("MEMPALACE_ADAPTIVE_BASELINES_PATH", Path.Combine(dir, "baseline.json"));
+        foreach (var name in new[]{"HOME","USERPROFILE","CODEX_HOME","CLAUDE_CONFIG_DIR","COPILOT_HOME"})
+            Environment.SetEnvironmentVariable(name,dir);
+        Environment.SetEnvironmentVariable("APPDATA",Path.Combine(dir,"AppData"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async delegate {
             try {
@@ -138,9 +184,14 @@ internal static class Smoke {
         };
         int status = app.Run();
         if (status == 0) {
-            try { Directory.Delete(dir, true); }
-            catch (IOException ex) { Console.Error.WriteLine(ex.Message); }
-            catch (UnauthorizedAccessException ex) { Console.Error.WriteLine(ex.Message); }
+            System.Threading.Thread.Sleep(2000);
+            // The shared process releases its last database handle after an idle interval.
+            for(int i=0;i<30;i++) {
+                try { Directory.Delete(dir, true); break; }
+                catch (IOException ex) { if(i==29) Console.Error.WriteLine(ex.Message); }
+                catch (UnauthorizedAccessException ex) { if(i==29) Console.Error.WriteLine(ex.Message); }
+                System.Threading.Thread.Sleep(250);
+            }
         }
         return status;
     }

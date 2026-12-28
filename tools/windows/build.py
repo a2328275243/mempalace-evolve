@@ -39,6 +39,10 @@ def main():
     verify(stage / "embed.zip", PYTHON_SHA)
     verify(stage / "nsis.zip", NSIS_SHA)
     verify(args.model, MODEL_SHA)
+    subprocess.run(
+        [sys.executable, ROOT / "tools/verify_dist.py", args.wheel.resolve().parent],
+        check=True,
+    )
     if any(
         p.name != f"mempalace_evolve-{version}.dist-info"
         for p in site.glob("mempalace_evolve-*.dist-info")
@@ -149,10 +153,20 @@ def main():
     )
     if any(
         f.suffix.lower() in {".pyc", ".sqlite3", ".db", ".log"}
-        or f.name in {"direct_url.json", ".env"}
+        or f.name in {"direct_url.json", ".env", ".mempalace_manifest.json", "endpoint.json"}
         for f in files
     ):
         raise ValueError("Unexpected local files in package")
+    local_paths = {str(Path.home()), str(ROOT), str(stage), sys.executable}
+    needles = {
+        path.lower().replace("\\", "/").encode(encoding)
+        for path in local_paths
+        for encoding in ("utf-8", "utf-16le")
+    }
+    for f in files:
+        raw = (kit / f).read_bytes().lower().replace(b"\\", b"/")
+        if any(needle in raw for needle in needles):
+            raise ValueError("Package contains a build machine path. Inspect staging locally.")
     with zipfile.ZipFile(
         out / f"{name}-Portable.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=5
     ) as z:

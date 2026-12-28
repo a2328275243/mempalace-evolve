@@ -1,67 +1,53 @@
-MemPalace Evolve 0.3.0  |  Windows x64
+MemPalace Evolve 0.4.0  |  Windows 10 / 11 x64
 
-打开记忆库
-
-安装后，双击桌面上的 MemPalace Evolve。使用免安装版时，先完整解压 ZIP，
-再双击 MemPalace.exe。请保留同一目录里的 runtime 和 models 文件夹。
+打开记忆中心
+安装后双击桌面图标。免安装版请完整解压后打开 MemPalace.exe。
+保留同目录的 runtime 和 models 文件夹。基础操作无需联网或 API Key。
 
 第一次使用
+• 数据总览显示当前分组的统计、七天趋势、最近操作和数据目录占用。
+• 点击“新建记忆”，填写正文、分类和标签。全部记忆支持关键词或离线语义检索。
+• 将 TXT、Markdown、PDF 或 Word 文档拖到窗口，确认分类，点击“开始导入”。
+  仅提取可读文字，扫描 PDF 需先做 OCR。一次最多 50 个文件，每个不超过 32 MiB。
+• 知识图谱可以新建、修改、移除关系。点击节点切换中心，拖动排布，滚轮缩放。
+  分类与标签关联来自当前分组。手工关系和知识图谱在同一目录的各分组间共享。
+• “记忆进化”先预览再处理。自动评分默认关闭，开启后不自动归档。
+  对没有发生后续变动的进化批次，可以从记录中撤销。
+• 记忆详情底部的时钟图标可以查看旧版本。桌面端删除先进入回收站。
+  彻底删除、第三方客户端的删除命令和直接 SDK 删除无法从回收站恢复。
 
-1. 点击“新建记忆”，输入一段文字。可以为记忆指定分类并添加标签。
-2. 保存后，在搜索框输入正文中的关键词。选择语义搜索还可以按意思查找。
-3. 点击列表中的记录查看详情。点击星标收藏常用记录，或选择编辑修改内容。
+接入 AI 客户端
+在“AI 客户端”预览路径和配置。关闭目标客户端，再确认接入，原配置将备份。
+重启客户端，在客户端内启用并授权。仅连接受信任的客户端。
+“测试连接”检查本机 MCP 服务能否启动和列出工具。它不会登录第三方账户。
+桌面、MCP 和 REST 服务在同一用户和目录下共用后台进程。最后一个连接退出后
+服务自动关闭。旧版交互终端和直接调用 SDK 时，请勿与共享服务同时打开同一库。
 
-本机内置 Python 和 MiniLM 模型。基础管理和检索无需注册、API Key 或在线下载。
-第一次语义搜索时，模型加载可能需要几秒钟。
+备份与恢复
+默认目录为 %LOCALAPPDATA%\MemPalace Evolve\Data，延续 0.2 和 0.3 版位置。
+升级时请先备份，关闭所有旧版进程。ZIP 版请解压到新目录并更新客户端路径。
+“备份与恢复”中的完整 ZIP 保存全部分组、索引、图谱、历史、回收站与进化记录。
+原始文档、模型和第三方应用配置不在其中。仅恢复自己创建且可信的同模型备份。
+恢复会替换当前库的全部分组，恢复前自动备份位于数据目录的 Backups 文件夹。
+JSON 只迁移当前分组有效记忆，适用于合并导入。两种备份均为明文，请妥善保管。
 
-数据与备份
-
-安装版、免安装版和 v0.2.0 默认使用同一目录。
-%LOCALAPPDATA%\MemPalace Evolve\Data
-
-点击左侧“备份与导入”可以导出当前分组的记忆。导入 JSON 备份时会跳过重复记录。
-要完整保留知识图谱等数据，请关闭程序和使用该目录的客户端，再复制整个数据目录。
-卸载时会保留记忆。升级时先关闭旧版，免安装版请解压到新的程序目录。
-
-可选命令行与 AI 客户端
-
-双击 MemPalace-CLI.exe 可进入旧版交互终端。也可以在程序目录中用 PowerShell
-执行以下命令。
-
-    .\MemPalace-CLI.exe doctor
-    .\MemPalace-CLI.exe demo
-    .\MemPalace-CLI.exe mcp-config
-    .\MemPalace-CLI.exe serve
-    .\MemPalace-CLI.exe --help
-
-mcp-config 只打印配置。将 mempalace 条目合并到受信任客户端的 mcpServers，
-保留其他服务器。移动程序目录后请重新生成配置。连接的客户端可读写和删除记忆。
-请避免多个程序同时操作同一数据目录。可通过 MEMPALACE_PATH 指定独立目录。
-
-Windows 10/11 x64。若缺少 Visual C++ 运行库，请从微软安装 x64 版本。
+排查问题
+点击“设置与帮助”可以自检、查看服务状态、打开数据目录或复制通用 MCP 配置。
+若系统缺少 Microsoft Visual C++ x64 运行库，可从微软下载。
 https://aka.ms/vc14/vc_redist.x64.exe
 
-
 English
+Extract the complete ZIP and double-click MemPalace.exe, or use the installed
+shortcut. The native interface is in Chinese. The dashboard shows library
+activity. Drag documents into the window, select a category and confirm import.
+Use the graph to explore relationships. Review proposed changes before applying
+them. Desktop edits preserve previous versions and desktop deletes go to Trash.
 
-Open MemPalace Evolve using the desktop shortcut, or fully extract the ZIP
-and double-click MemPalace.exe. Keep runtime and models next to the program.
-Use New Memory to write a note, choose a category and add optional tags.
-Save, search by keyword or meaning, then star an item to find it in Favorites.
-Basic operations run offline. The first semantic query loads the local model.
-
-The installer and ZIP share the v0.2.0 data folder by default.
-%LOCALAPPDATA%\MemPalace Evolve\Data
-
-JSON export covers notes in the current group. For a full backup including
-the knowledge graph, close the app and clients and copy the data folder.
-Uninstalling preserves that folder. Close earlier versions before upgrading.
-Extract each portable release to its own program directory.
-
-Open MemPalace-CLI.exe for the terminal. The optional commands above also run
-from PowerShell. Use mcp-config to print a client configuration and merge the
-entry into a trusted client's mcpServers. Keep one process per data directory.
-Use MEMPALACE_PATH to choose another directory. The optional REST service
-listens on 127.0.0.1:8765 by default.
+The desktop, MCP and REST entry points share one local database process. Close
+them before using a direct SDK instance or the terminal on the same directory.
+MemPalace-CLI.exe retains the console interface. Connect only trusted clients.
+A full ZIP includes all wings, vector indexes, graph, revisions, trash and logs.
+JSON only exports active notes from the selected wing. Backups are unencrypted.
+Keep backups safe and only restore a trusted archive using the same model.
 
 https://github.com/a2328275243/mempalace-evolve

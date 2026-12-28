@@ -1,6 +1,10 @@
 PyJWT==2.15.1
 PyPika==0.51.1
 PyYAML==6.0.5
+defusedxml==0.7.1
+olefile==0.47
+pypdf==7.4.2
+tomlkit==0.15.3
 Pygments==2.21.1
 aiofile==3.14.0
 aiohappyeyeballs==2.7.1

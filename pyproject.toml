@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mempalace-evolve"
-version = "0.3.0"
+version = "0.4.0"
 description = "Self-evolving memory palace for AI agents — persistent memory with automatic learning, knowledge graph, and multi-agent support"
 readme = "README.md"
 license = "MIT"
@@ -33,6 +33,10 @@ dependencies = [
     "chromadb>=0.4.0",
     # Chroma's MiniLM backend calls Tokenizer.enable_truncation and enable_padding.
     "tokenizers>=0.13.2,<1",
+    "pypdf>=6.9,<8",
+    "tomlkit>=0.13,<1",
+    "defusedxml>=0.7.1",
+    "olefile>=0.47",
     "typing-extensions>=4.0; python_version < '3.11'",
 ]
 
@@ -57,6 +61,20 @@ mempalace-mcp = "mempalace_evolve.adapters.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mempalace_evolve"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/mempalace_evolve/**/*.py", "/src/mempalace_evolve/py.typed",
+    "/tests/**/*.py", "/tests/fixtures/recall_eval_cases.json",
+    "/tools/windows/*.cs", "/tools/windows/*.xaml", "/tools/windows/*.ico",
+    "/tools/windows/*.nsi", "/tools/windows/*.ps1", "/tools/windows/*.py",
+    "/tools/windows/README.md", "/tools/windows/QuickStart.txt", "/tools/windows/requirements.txt",
+    "/tools/verify_dist.py", "/examples/**/*.py", "/examples/**/*.md",
+    "/docs/**/*.md", "/docs/examples/*.py", "/docs/windows-*.png", "/docs/architecture.svg",
+    "/pyproject.toml", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md",
+    "/LICENSE", "/CONTRIBUTING.md", "/SECURITY.md", "/CODE_OF_CONDUCT.md",
+    "/pytest.ini", "/mkdocs.yml", "/benchmark.py",
+]
 
 [tool.ruff]
 target-version = "py310"

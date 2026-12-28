@@ -14,7 +14,7 @@ The builder checks the input archives and uses the pinned Windows dependencies.
 Always start with an empty staging directory except for the two archives.
 
 ```powershell
-python tools/windows/build.py package/v0.3.0 --wheel dist/mempalace_evolve-0.3.0-py3-none-any.whl --model "$HOME\.cache\chroma\onnx_models\all-MiniLM-L6-v2\onnx.tar.gz"
+python tools/windows/build.py package/v0.4.0 --wheel dist/mempalace_evolve-0.4.0-py3-none-any.whl --model "$HOME\.cache\chroma\onnx_models\all-MiniLM-L6-v2\onnx.tar.gz"
 ```
 
 The builder runs `compile.ps1` to create `MemPalace.exe` (desktop) and
@@ -23,7 +23,7 @@ version and runs the console health check. To rebuild only the launchers in
 an existing development kit, run the following command.
 
 ```powershell
-.\tools\windows\compile.ps1 -Kit .\package\v0.3.0\MemPalace-Evolve
+.\tools\windows\compile.ps1 -Kit .\package\v0.4.0\MemPalace-Evolve
 ```
 
 Append `-SmokeTest` to exercise the WPF controls with a temporary library
@@ -32,7 +32,7 @@ from the installer and portable archive.
 
 The `release` subdirectory contains the ZIP and installer. Extract both into
 independent directories before publishing. The installer accepts
-`/S /PORTABLE /D=C:\test-path` for extraction without creating registry entries
+`/S /PORTABLE /D=<absolute-test-directory>` for extraction without creating registry entries
 or shortcuts. Set `MEMPALACE_PATH` to an empty test directory before launching.
 Open the desktop app, save a note, search, edit and star it. Reopen the app
 to verify persistence. Check import and export in a separate directory.
