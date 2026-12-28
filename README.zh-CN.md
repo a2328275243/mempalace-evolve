@@ -6,10 +6,29 @@
 
 **[下载最新版本](https://github.com/a2328275243/mempalace-evolve/releases/latest)**
 
-![Windows 版记忆中心，使用示例数据](docs/windows-dashboard.png)
+![中文混合检索和深度重排，使用示例数据](docs/windows-search.png)
 
 Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `Portable.zip`
-后双击 `MemPalace.exe`。两个版本均内置 Python 和 MiniLM 模型，基础操作可以离线使用。
+后双击 `MemPalace.exe`。两个版本均内置 Python、MiniLM、中文 BGE 和多语交叉编码器，可离线检索。
+
+## v0.5.0 中文检索
+
+| 想做什么 | 搜索方式 |
+|---|---|
+| 日常查找，包括型号和自然语言问题 | **智能混合**，默认使用语义与 BM25 双路召回，再按短语、型号和记忆状态排序 |
+| 从一组相似内容中选出最相关的记录 | **深度重排**，让本机模型逐条复核前 12 个候选 |
+| 换个说法找回以前的记录 | **语义**，中文查询优先使用 BGE |
+| 查错误码、版本号或零件型号 | **BM25**，按词频与区分度排名 |
+| 直接匹配正文、分类或标签 | **精确**，按最近更新排列 |
+
+升级后沿用原向量库。首次中文语义查询会建立内存索引，大库可能需要等待几十秒。
+详情会显示命中来源及分数，分数仅用于排序，不表示正确概率。
+
+[中文检索质量实测与复现](benchmarks/README.md) · [中文模型](docs/chinese-model.md) · [混合检索](docs/bm25.md) · [深度重排](docs/reranker.md)
+
+## 桌面使用
+
+![Windows 版记忆中心，使用示例数据](docs/windows-dashboard.png)
 
 1. 点击 **新建记忆**，输入内容，选好分类和标签，点击 **保存记忆**。
 2. 在顶部按关键词或语义搜索，在左侧按分类查看。点击星标将常用记忆加入 **我的收藏**。
@@ -24,7 +43,7 @@ Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `
 
 [进化、历史和回收站](docs/desktop-library.md) · [文档导入和客户端接入](docs/desktop-import-and-clients.md) · [共享服务与备份恢复](docs/local-service.md)
 
-从 v0.2 或 v0.3 升级时请关闭旧程序并先备份数据。免安装版请解压到新目录。
+从旧版升级时请关闭旧程序并先备份数据。免安装版请解压到新目录。
 若要继续使用旧版交互终端，请双击 `MemPalace-CLI.exe`。
 
 安装版与免安装版默认共用 `%LOCALAPPDATA%\MemPalace Evolve\Data`。

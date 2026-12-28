@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from mempalace_evolve.core.lifecycle import is_expired
+from mempalace_evolve.core.lexical import identifiers
 
 logger = logging.getLogger("mempalace_evolve.core.dedup")
 
@@ -176,6 +177,10 @@ def check_and_deduplicate(
         threshold=threshold,
     )
 
+    # A small change to a part number or numeric limit can change the entire
+    # meaning of an otherwise identical note. Keep both versions retrievable.
+    anchors = identifiers(content)
+    similar = [row for row in similar if identifiers(row["content"]) == anchors]
     if not similar:
         return {"action": "allow", "reason": "no similar found", "similar": []}
 

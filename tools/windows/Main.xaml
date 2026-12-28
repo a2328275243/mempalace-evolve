@@ -122,7 +122,7 @@
      </Button>
      <Border Background="#284B4F" Height="1" Margin="10,11,10,16"/>
      <DockPanel Margin="13,0,11,0"><Ellipse Name="StatusDot" Fill="#F2A341" Width="8" Height="8" Margin="0,0,8,0"/>
-      <TextBlock DockPanel.Dock="Right" Foreground="#92B6B6" Text="v0.4.0" FontSize="12"/>
+      <TextBlock DockPanel.Dock="Right" Foreground="#92B6B6" Text="v0.5.0" FontSize="12"/>
       <TextBlock Name="StatusLabel" FontSize="12" Foreground="#BDDBD9" Text="连接中"/>
      </DockPanel>
     </StackPanel>
@@ -150,15 +150,18 @@
     <DockPanel Margin="0,18,0,0" Height="41" Name="SearchPanel">
      <Border DockPanel.Dock="Right" Padding="3" Background="#EFF3F2" CornerRadius="9" Margin="14,0,0,0">
       <StackPanel Orientation="Horizontal">
-       <Button Name="KeywordButton" Height="35" Content="关键词" MinWidth="72" ToolTip="按文字、标签或分类匹配"/>
-       <Button Name="SemanticButton" Height="35" Content="语义搜索" MinWidth="83" ToolTip="使用本机向量模型按含义查找"/>
+       <Button Name="HybridButton" Height="35" Content="智能混合" MinWidth="85" ToolTip="结合语义和 BM25，再按短语、型号与记忆状态重排"/>
+       <Button Name="DeepButton" Height="35" Content="深度重排" MinWidth="85" ToolTip="用本机交叉编码器逐对精排前 12 条候选，耗时较长"/>
+       <Button Name="SemanticButton" Height="35" Content="语义" MinWidth="57" ToolTip="中文查询优先使用本机 BGE 模型"/>
+       <Button Name="Bm25Button" Height="35" Content="BM25" MinWidth="64" ToolTip="按词频和区分度查找关键词、型号及错误码"/>
+       <Button Name="KeywordButton" Height="35" Content="精确" MinWidth="56" ToolTip="按正文、标签或分类中的连续文字匹配"/>
       </StackPanel>
      </Border>
      <Border Style="{StaticResource Box}" Padding="13,0,4,0">
       <DockPanel>
        <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Foreground="#698280"/>
        <Button Name="ClearButton" DockPanel.Dock="Right" Width="31" Height="30" Padding="0" ToolTip="清空搜索" FontFamily="Segoe MDL2 Assets" Content="&#xE711;" FontSize="12" Visibility="Collapsed"/>
-       <Grid><TextBlock Name="SearchHint" IsHitTestVisible="False" VerticalAlignment="Center" Margin="2,0" Foreground="#839694" Text="搜索记忆、分类或标签"/>
+       <Grid><TextBlock Name="SearchHint" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" VerticalAlignment="Center" Margin="2,0" Foreground="#839694" Text="搜索记忆、分类或标签"/>
         <TextBox Name="SearchBox" AutomationProperties.Name="搜索记忆" MaxLength="500"/></Grid>
       </DockPanel>
      </Border>
@@ -173,7 +176,7 @@
        <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="22,15,19,9">
          <Button Name="PrevButton" DockPanel.Dock="Right" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" Width="28" Padding="0" Height="26" FontSize="12" ToolTip="上一页" Visibility="Collapsed"/>
-         <TextBlock Name="SortLabel" Style="{StaticResource Sub}" VerticalAlignment="Center" Text="最近更新"/>
+         <TextBlock Name="SortLabel" Style="{StaticResource Sub}" VerticalAlignment="Center" Text="最近更新" ToolTip="智能混合与深度重排各路取前 80 条。要浏览所有词面命中，请选择 BM25 或精确。"/>
         </DockPanel>
         <Button Name="NextButton" DockPanel.Dock="Bottom" Height="34" Content="下一页" Margin="12,4,12,8" Visibility="Collapsed"/>
         <ScrollViewer Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12,0,12,10"><StackPanel Name="Notes"/></ScrollViewer>
@@ -191,6 +194,12 @@
         </DockPanel>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Name="DetailScroll" Margin="0,21,0,14" HorizontalScrollBarVisibility="Disabled">
          <StackPanel>
+          <Border Name="MatchInfo" Background="#EBF6F2" CornerRadius="9" Padding="13,10" Margin="0,0,0,19" Visibility="Collapsed" ToolTip="仅用于本次搜索内的排序，数值不代表概率。">
+           <StackPanel>
+            <TextBlock Name="MatchText" TextWrapping="Wrap" FontSize="13" Foreground="#086A60" FontWeight="SemiBold"/>
+            <TextBlock Name="MatchScores" Style="{StaticResource Sub}" Margin="0,5,0,0"/>
+           </StackPanel>
+          </Border>
           <TextBlock Name="DetailContent" TextWrapping="Wrap" LineHeight="29" FontSize="17" Foreground="#142B2A"/>
           <WrapPanel Name="TagList" Margin="0,18,0,0"/>
          </StackPanel>

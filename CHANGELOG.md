@@ -2,6 +2,14 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.5.0] - 2026-12-28
+
+- Use local Chinese BGE embeddings for Chinese queries, retaining the original Chroma collection for compatibility.
+- Add Chinese and mixed-language BM25, reciprocal rank fusion, evidence-based reranking and optional cross-encoder scoring.
+- Choose hybrid, deep, semantic, BM25 or literal search in the Windows library. Inspect score evidence on individual results.
+- Prevent near-duplicate matching from merging different model numbers or numeric limits. Avoid re-embedding notes just to update access time.
+- Publish a reproducible evaluation against 0.4.0 with separate labelled public and simulated memory tasks.
+
 ## [0.4.0] - 2026-12-28
 
 - Open a redesigned Windows dashboard with local activity, seven-day trends and category distribution.

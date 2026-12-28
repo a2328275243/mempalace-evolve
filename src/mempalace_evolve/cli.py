@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> None:
     p_rec = sub.add_parser("recall", help="Search memories")
     p_rec.add_argument("query", help="Search query")
     p_rec.add_argument("--limit", type=int, default=5)
+    p_rec.add_argument(
+        "--mode", choices=("hybrid", "semantic", "bm25", "fusion", "deep"), default="hybrid"
+    )
     p_rec.add_argument("--palace", default=None, help="Palace path")
 
     # mempalace serve --port 8765
@@ -193,7 +196,7 @@ def main(argv: list[str] | None = None) -> None:
         did = palace.remember(args.content, room=args.room)
         print(f"Stored: {did}")
     elif args.command == "recall":
-        results = palace.recall(args.query, limit=args.limit)
+        results = palace.recall(args.query, limit=args.limit, mode=args.mode)
         for r in results:
             print(f"  [{r.get('distance', '?'):.3f}] {r.get('content', '')[:100]}")
     elif args.command == "evolve":

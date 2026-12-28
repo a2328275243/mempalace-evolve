@@ -1,4 +1,4 @@
-MemPalace Evolve 0.4.0  |  Windows 10 / 11 x64
+MemPalace Evolve 0.5.0  |  Windows 10 / 11 x64
 
 打开记忆中心
 安装后双击桌面图标。免安装版请完整解压后打开 MemPalace.exe。
@@ -16,6 +16,17 @@ MemPalace Evolve 0.4.0  |  Windows 10 / 11 x64
 • 记忆详情底部的时钟图标可以查看旧版本。桌面端删除先进入回收站。
   彻底删除、第三方客户端的删除命令和直接 SDK 删除无法从回收站恢复。
 
+五种搜索方式
+• 智能混合是默认选项，结合语义和 BM25，再考虑短语、型号、时间与记忆状态。
+• 深度重排会让交叉编码器逐对比较问题与前 12 条候选。适合相似表述较多的场景。
+• 语义适合换一种说法查找。中文查询优先使用离线 BGE，其他查询使用原向量库。
+• BM25 按词频和区分度检索，适合完整型号、数字和错误码。
+• 精确按输入的各段文字查找，结果按更新时间显示。
+
+首次中文语义搜索需要在内存中计算候选向量，大库可能要等几十秒。
+服务退出后会释放缓存。此过程无需联网，也不会重写旧版的向量或移动你的数据。
+智能混合和深度重排每路最多取 80 条候选。详情中的分值只用来辅助排序，不是概率。
+
 接入 AI 客户端
 在“AI 客户端”预览路径和配置。关闭目标客户端，再确认接入，原配置将备份。
 重启客户端，在客户端内启用并授权。仅连接受信任的客户端。
@@ -24,7 +35,7 @@ MemPalace Evolve 0.4.0  |  Windows 10 / 11 x64
 服务自动关闭。旧版交互终端和直接调用 SDK 时，请勿与共享服务同时打开同一库。
 
 备份与恢复
-默认目录为 %LOCALAPPDATA%\MemPalace Evolve\Data，延续 0.2 和 0.3 版位置。
+默认目录为 %LOCALAPPDATA%\MemPalace Evolve\Data，延续 0.2 至 0.4 版位置。
 升级时请先备份，关闭所有旧版进程。ZIP 版请解压到新目录并更新客户端路径。
 “备份与恢复”中的完整 ZIP 保存全部分组、索引、图谱、历史、回收站与进化记录。
 原始文档、模型和第三方应用配置不在其中。仅恢复自己创建且可信的同模型备份。
@@ -37,6 +48,10 @@ JSON 只迁移当前分组有效记忆，适用于合并导入。两种备份均
 https://aka.ms/vc14/vc_redist.x64.exe
 
 English
+
+Hybrid is the default. Deep reranks up to twelve candidates using a local
+cross-encoder. Chinese queries use BGE. BM25 and literal search remain available.
+The first query in a large library may take time to build the in-memory index.
 Extract the complete ZIP and double-click MemPalace.exe, or use the installed
 shortcut. The native interface is in Chinese. The dashboard shows library
 activity. Drag documents into the window, select a category and confirm import.

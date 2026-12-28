@@ -44,6 +44,15 @@ Section "MemPalace"
     Goto done
   install:
   ; Retire only known distribution metadata. Keep user files and data.
+  !define PREVINFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.4.0.dist-info"
+  Delete "${PREVINFO}\entry_points.txt"
+  Delete "${PREVINFO}\METADATA"
+  Delete "${PREVINFO}\RECORD"
+  Delete "${PREVINFO}\WHEEL"
+  Delete "${PREVINFO}\licenses\LICENSE"
+  RMDir "${PREVINFO}\licenses"
+  RMDir "${PREVINFO}"
+  !undef PREVINFO
   !define LASTINFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.3.0.dist-info"
   Delete "${LASTINFO}\entry_points.txt"
   Delete "${LASTINFO}\METADATA"

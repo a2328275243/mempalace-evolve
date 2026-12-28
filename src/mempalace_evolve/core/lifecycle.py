@@ -88,7 +88,7 @@ def touch_drawers(collection, drawer_ids: list) -> int:
     """批量更新 drawer 的 last_accessed 时间。
 
     带 5 分钟去抖，同一 drawer 5 分钟内不重复 touch。
-    ChromaDB update 需要完整 document + metadata。
+    只更新访问时间，不重复运行向量模型，也不覆盖并发更新的其他元数据。
     """
     if not drawer_ids:
         return 0
@@ -99,8 +99,9 @@ def touch_drawers(collection, drawer_ids: list) -> int:
 
     # 过滤去抖
     to_touch = []
+    namespace = getattr(collection, "id", id(collection))
     for did in drawer_ids:
-        last = _touch_cache.get(did)
+        last = _touch_cache.get((namespace, did))
         if last and (now - last).total_seconds() < TOUCH_DEBOUNCE_SECONDS:
             continue
         to_touch.append(did)
@@ -109,30 +110,20 @@ def touch_drawers(collection, drawer_ids: list) -> int:
         return 0
 
     try:
-        batch = collection.get(ids=to_touch, include=["documents", "metadatas"])
+        batch = collection.get(ids=to_touch, include=[])
     except Exception:
         return 0
 
-    update_ids = []
-    update_docs = []
-    update_metas = []
-
-    for i, doc_id in enumerate(batch["ids"]):
-        meta = batch["metadatas"][i]
-        doc = batch["documents"][i]
-        meta["last_accessed"] = now_iso
-        update_ids.append(doc_id)
-        update_docs.append(doc)
-        update_metas.append(meta)
-        _touch_cache[doc_id] = now
+    update_ids = batch["ids"]
 
     if update_ids:
         try:
             collection.update(
                 ids=update_ids,
-                documents=update_docs,
-                metadatas=update_metas,
+                metadatas=[{"last_accessed": now_iso} for _ in update_ids],
             )
+            for doc_id in update_ids:
+                _touch_cache[(namespace, doc_id)] = now
             updated = len(update_ids)
         except Exception:
             logger.debug("touch_drawers batch update failed", exc_info=True)

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mempalace-evolve"
-version = "0.4.0"
+version = "0.5.0"
 description = "Self-evolving memory palace for AI agents — persistent memory with automatic learning, knowledge graph, and multi-agent support"
 readme = "README.md"
 license = "MIT"
@@ -31,6 +31,7 @@ classifiers = [
 
 dependencies = [
     "chromadb>=0.4.0",
+    "numpy>=1.22.5",
     # Chroma's MiniLM backend calls Tokenizer.enable_truncation and enable_padding.
     "tokenizers>=0.13.2,<1",
     "pypdf>=6.9,<8",
@@ -69,7 +70,9 @@ include = [
     "/tools/windows/*.cs", "/tools/windows/*.xaml", "/tools/windows/*.ico",
     "/tools/windows/*.nsi", "/tools/windows/*.ps1", "/tools/windows/*.py",
     "/tools/windows/README.md", "/tools/windows/QuickStart.txt", "/tools/windows/requirements.txt",
-    "/tools/verify_dist.py", "/examples/**/*.py", "/examples/**/*.md",
+    "/tools/verify_dist.py", "/tools/fetch_zh.py", "/tools/fetch_reranker.py",
+    "/examples/**/*.py", "/examples/**/*.md",
+    "/benchmarks/*.py", "/benchmarks/memory_cases.txt", "/benchmarks/*.md", "/benchmarks/results.json",
     "/docs/**/*.md", "/docs/examples/*.py", "/docs/windows-*.png", "/docs/architecture.svg",
     "/pyproject.toml", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md",
     "/LICENSE", "/CONTRIBUTING.md", "/SECURITY.md", "/CODE_OF_CONDUCT.md",

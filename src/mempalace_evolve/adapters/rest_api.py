@@ -12,7 +12,7 @@ import secrets
 import threading
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 
 _standalone = ContextVar("standalone_rest", default=False)
@@ -103,6 +103,7 @@ def create_app(
         room: Room | None = None
         threshold: float = Field(default=0.8, ge=0, le=1)
         hybrid: bool = True
+        mode: Literal["hybrid", "semantic", "bm25", "fusion", "deep"] | None = None
 
     class FactRequest(BaseModel):
         subject: str
@@ -196,6 +197,7 @@ def create_app(
             room=req.room,
             threshold=req.threshold,
             hybrid=req.hybrid,
+            mode=req.mode,
         )
         return {"results": results, "count": len(results)}
 
@@ -239,6 +241,7 @@ def create_app(
                 room=req.room,
                 threshold=req.threshold,
                 hybrid=req.hybrid,
+                mode=req.mode,
             ):
                 yield f"data: {__import__('json').dumps(item, ensure_ascii=False, default=str)}\n\n"
             yield "data: [DONE]\n\n"

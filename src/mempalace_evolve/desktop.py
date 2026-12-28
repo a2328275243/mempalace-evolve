@@ -123,7 +123,9 @@ class DesktopStore:
         room = request.get("room", "")
         offset = max(0, int(request.get("offset", 0)))
         limit = max(1, min(200, int(request.get("limit", 80))))
-        items = [_item(*record) for record in self._records()]
+        records = list(self._records())
+        metadata = {key: meta for key, _, meta in records}
+        items = [_item(*record) for record in records]
         rooms = Counter(i["room"] for i in items)
         candidates = [
             i
@@ -131,24 +133,24 @@ class DesktopStore:
             if (not room or i["room"] == room) and (not request.get("favorite") or i["favorite"])
         ]
         candidates.sort(key=lambda i: (i["updated"], i["id"]), reverse=True)
-        if query and candidates and request.get("mode") == "semantic":
-            # SDK recall also surfaces shared procedural memories. The library view
-            # must only rank eligible records in the current wing.
-            results = self.collection.query(
-                query_texts=[query],
-                where={"wing": self.wing},
-                n_results=len(items),
-                include=["distances"],
+        evidence = {}
+        mode = request.get("mode", "keyword")
+        if query and candidates and mode in {"semantic", "hybrid", "bm25", "fusion", "deep"}:
+            # The desktop intentionally never includes other wings' procedural notes.
+            lookup = {item["id"]: item for item in candidates}
+            rows = [{**item, "metadata": metadata[item["id"]]} for item in candidates]
+            hits = self.palace.advanced_query.index.rank(
+                self.collection, rows, query, mode=mode, limit=len(rows)
             )
-            distances = dict(zip(results["ids"][0], results["distances"][0]))
-            candidates = [
-                i for i in candidates if distances.get(i["id"], 1) <= 0.8 or _matches(i, query)
-            ]
-            candidates.sort(key=lambda i: distances.get(i["id"], 1))
+            candidates = [lookup[hit["id"]] for hit in hits]
+            evidence = {hit["id"]: hit for hit in hits}
         elif query:
             candidates = [i for i in candidates if _matches(i, query)]
+        visible = candidates[offset : offset + limit]
         return {
-            "items": candidates[offset : offset + limit],
+            "items": visible,
+            "evidence": {i["id"]: evidence[i["id"]] for i in visible if i["id"] in evidence},
+            "deep_active": any("logit" in info for info in evidence.values()),
             "total": len(candidates),
             "count": len(items),
             "favorites": sum(i["favorite"] for i in items),
@@ -184,6 +186,7 @@ class DesktopStore:
 
             with editing(self, key, text, meta):
                 self.collection.update(ids=[key], documents=[text], metadatas=[meta])
+            self.palace.advanced_query.index.invalidate([key])
         else:
             # Stable IDs allow edits followed by re-adding the original text.
             key = f"drawer_desktop_{uuid4().hex}"
@@ -313,7 +316,28 @@ class DesktopStore:
             with redirect_stdout(io.StringIO()):
                 if not run_doctor():
                     raise DesktopError("自检未通过。请检查模型、运行库和存储目录。")
-            return {"message": "本机环境、记忆读写和知识图谱检查全部通过。"}
+            from mempalace_evolve.core.zh_encoder import get_encoder
+            from mempalace_evolve.core.cross_encoder import get_reranker
+
+            encoder = get_encoder()
+            reranker = get_reranker()
+            if reranker is not None:
+                reranker.score("中文检索", ["检查本地模型"])
+            if encoder is not None:
+                vector = encoder.encode(["本地中文检索"], query=True)
+                if vector.shape != (1, 512):
+                    raise DesktopError("中文向量模型自检失败。")
+            return {
+                "message": "本机环境、记忆读写和知识图谱检查全部通过。"
+                + (
+                    "中文 BGE 检索已就绪。"
+                    if encoder is not None
+                    else "未加载中文模型，使用原有向量和 BM25。"
+                )
+                + ("深度重排已就绪。" if reranker else "深度模型未加载，使用轻量重排。"),
+                "chinese_encoder": encoder.name if encoder is not None else None,
+                "reranker": reranker.name if reranker else None,
+            }
         raise DesktopError("无法识别的操作。")
 
 

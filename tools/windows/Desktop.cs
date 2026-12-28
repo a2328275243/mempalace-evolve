@@ -25,7 +25,9 @@ internal sealed partial class DesktopApp {
     private readonly DispatcherTimer toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3300) };
     private readonly List<string> rooms = new List<string>();
     private const int PageSize = 40;
-    private bool busy, editing, starred, semantic, initialized, ignoreSearch, closed;
+    private bool busy, editing, starred, initialized, ignoreSearch, closed;
+    private string searchMode = "hybrid";
+    private Map evidence = new Map();
     private string room = "", editId = "", original = "", selected = "";
     private int offset, total, count;
     private Map current;
@@ -131,8 +133,11 @@ internal sealed partial class DesktopApp {
         Btn("AllButton").Click += delegate { Browse("", false); };
         Btn("FavoritesButton").Click += delegate { Browse("", true); };
         Btn("RefreshButton").Click += delegate { RefreshCurrent(); };
-        Btn("KeywordButton").Click += delegate { ChangeMode(false); };
-        Btn("SemanticButton").Click += delegate { ChangeMode(true); };
+        Btn("KeywordButton").Click += delegate { ChangeMode("keyword"); };
+        Btn("HybridButton").Click += delegate { ChangeMode("hybrid"); };
+        Btn("DeepButton").Click += delegate { ChangeMode("deep"); };
+        Btn("Bm25Button").Click += delegate { ChangeMode("bm25"); };
+        Btn("SemanticButton").Click += delegate { ChangeMode("semantic"); };
         Btn("ClearButton").Click += delegate { Input("SearchBox").Clear(); Input("SearchBox").Focus(); };
         Btn("NextButton").Click += delegate { offset += PageSize; Reload(); };
         Btn("PrevButton").Click += delegate { offset = Math.Max(0, offset - PageSize); Reload(); };
@@ -204,7 +209,7 @@ internal sealed partial class DesktopApp {
         if (busy || closed) return;
         busy = true;
         Controls();
-        Label("StatusLabel").Text = "处理中…";
+        Label("StatusLabel").Text = trackQuery ? "检索中…" : "处理中…";
         try { await work(); }
         catch (Exception ex) {
             string message = action + "失败。" + ex.Message;
@@ -230,14 +235,20 @@ internal sealed partial class DesktopApp {
     }
 
     private void ModeColors() {
-        Paint(Btn("KeywordButton"), !semantic); Paint(Btn("SemanticButton"), semantic);
-        Btn("SemanticButton").Foreground = Color(semantic ? "#087769" : "#425857");
-        Btn("KeywordButton").Foreground = Color(!semantic ? "#087769" : "#425857");
-        Btn(semantic ? "SemanticButton" : "KeywordButton").Background = Brushes.White;
-        Label("SearchHint").Text = semantic ? "描述你要找的内容，按含义搜索" : "搜索记忆、分类或标签";
+        foreach(string key in new[]{"Hybrid","Deep","Semantic","Bm25","Keyword"}) {
+            bool active=searchMode==key.ToLowerInvariant();
+            var btn=Btn(key+"Button");
+            Paint(btn,active);
+            btn.Foreground=Color(active ? "#087769" : "#425857");
+            if(active)btn.Background=Brushes.White;
+        }
+        Label("SearchHint").Text = searchMode=="deep" ? "输入完整问题，精排前 12 条" :
+            searchMode=="hybrid" ? "输入问题、关键词或设备型号" :
+            searchMode=="semantic" ? "描述你要找的内容，按含义搜索" :
+            searchMode=="bm25" ? "按关键字、数字或完整型号排序" : "精确查找正文、分类或标签";
     }
-    private void ChangeMode(bool value) {
-        semantic = value; ModeColors();
+    private void ChangeMode(string value) {
+        searchMode = value; ModeColors();
         if (Input("SearchBox").Text.Length > 0) {
             searchTimer.Stop();
             if (busy) searchTimer.Start(); else Search();
@@ -261,8 +272,11 @@ internal sealed partial class DesktopApp {
     private async Task LoadPage(string preferred) {
         string q = Input("SearchBox").Text.Trim();
         bool track = trackQuery; trackQuery = false;
+        if(q.Length>0 && searchMode!="keyword" && searchMode!="bm25")
+            Label("SortLabel").Text = "检索中… 首次建立语义索引需要一些时间";
         var result = await db.Send(new { op="list", q=q, room=room, favorite=starred, track=track,
-            mode=semantic ? "semantic" : "keyword", offset=offset, limit=PageSize });
+            mode=searchMode, offset=offset, limit=PageSize }, q.Length > 0 ? 600 : 90);
+        evidence=result["evidence"] as Map ?? new Map();
         lastRevision = Str(result,"revision");
         total = Convert.ToInt32(result["total"]);
         if (offset > 0 && offset >= total) { offset = 0; await LoadPage(preferred); return; }
@@ -276,7 +290,10 @@ internal sealed partial class DesktopApp {
         Paint(Btn("AllButton"), !starred && room.Length == 0);
         Paint(Btn("FavoritesButton"), starred);
         Show("PrevButton", offset > 0); Show("NextButton", offset + PageSize < total);
-        Label("SortLabel").Text = (q.Length > 0 && semantic ? "按相关度排序" : "最近更新") +
+        bool deepActive=object.Equals(result["deep_active"],true);
+        Label("SortLabel").Text = (q.Length==0 || searchMode=="keyword" ? "最近更新" :
+            searchMode=="deep" ? (deepActive ? "深度重排 · 前 "+Math.Min(12,total)+" 条" : total==0?"无匹配结果":"未启用深度模型 · 混合排序") :
+            searchMode=="hybrid" ? "混合检索 · 已重排" : searchMode=="bm25" ? "BM25 相关度" : "语义相似度") +
             (total > PageSize ? "   " + (offset+1) + "–" + Math.Min(offset+PageSize,total) : "");
         RenderCategories(((System.Collections.IEnumerable)result["rooms"]).Cast<Map>());
         var items = ((System.Collections.IEnumerable)result["items"]).Cast<Map>().ToList();
@@ -371,6 +388,29 @@ internal sealed partial class DesktopApp {
         Show("Detail", item != null && !editing);
         if (item == null) return;
         Label("DetailContent").Text = Str(item,"content");
+        var signal=evidence.ContainsKey(selected) ? evidence[selected] as Map : null;
+        Show("MatchInfo",signal!=null);
+        if(signal!=null) {
+            var sources = new List<string>();
+            string model=Str(signal,"model");
+            if(signal["dense_rank"]!=null)
+                sources.Add((model.StartsWith("bge-") ? "中文 BGE" : model=="hash" ? "哈希向量" : "MiniLM")+" 第 "+signal["dense_rank"]+" 名");
+            if(signal["bm25_rank"]!=null) sources.Add("BM25 第 "+signal["bm25_rank"]+" 名");
+            if(signal.ContainsKey("logit")) sources.Add("深度重排");
+            if(signal.ContainsKey("features")) {
+                var features=signal["features"] as Map;
+                if(Convert.ToDouble(features["identifier_match"])>0) sources.Add("型号或数字匹配");
+                if(Convert.ToDouble(features["identifier_conflict"])>0) sources.Add("型号或数字有差异");
+                if(Convert.ToDouble(features["status_adjustment"])<0) sources.Add("历史记录降权");
+            }
+            Label("MatchText").Text=String.Join("    ·    ",sources);
+            var values=new List<string>();
+            if(signal["cosine"]!=null) values.Add("余弦相似度  "+Convert.ToDouble(signal["cosine"]).ToString("0.000"));
+            if(signal["bm25"]!=null) values.Add("BM25  "+Convert.ToDouble(signal["bm25"]).ToString("0.00"));
+            if(signal.ContainsKey("logit")) values.Add("交叉编码  "+Convert.ToDouble(signal["logit"]).ToString("0.00"));
+            if((bool)signal["reranked"])values.Add("重排分  "+Convert.ToDouble(signal["score"]).ToString("0.000"));
+            Label("MatchScores").Text=String.Join("     ",values);
+        }
         Label("DetailRoom").Text = RoomName(Str(item,"room"));
         Label("DetailTime").Text = "更新于 " + Stamp(item,true);
         Label("DetailTime").ToolTip = "创建于 " + Str(item,"created");

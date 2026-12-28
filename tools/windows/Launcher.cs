@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 [assembly: AssemblyTitle("MemPalace Evolve")]
 [assembly: AssemblyCompany("DreamSeed")]
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
 
 internal static class Launcher {
     private static readonly string Exe = Assembly.GetExecutingAssembly().Location;
@@ -45,6 +45,8 @@ internal static class Launcher {
         env["MEMPALACE_PATH"] = env["MEMPALACE_ROOT"] = DataDirectory;
         env["MEMPALACE_WING"] = Wing;
         env["MEMPALACE_MODEL_DIR"] = Path.Combine(Root, "models", "all-MiniLM-L6-v2");
+        env["MEMPALACE_ZH_MODEL_DIR"] = Path.Combine(Root, "models", "bge-small-zh-v1.5");
+        env["MEMPALACE_RERANKER_DIR"] = Path.Combine(Root, "models", "mmarco");
         env["MEMPALACE_LAUNCHER"] = Exe;
         env["ANONYMIZED_TELEMETRY"] = "False";
         return info;
