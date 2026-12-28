@@ -8,7 +8,7 @@ SetDatablockOptimize off
 !include "x64.nsh"
 !define PRODUCT "MemPalace Evolve"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MemPalaceEvolve"
-Name "MemPalace Evolve"
+Name "MemPalace Evolve ${VERSION}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\MemPalace Evolve"
 VIProductVersion "${VERSION}.0"
@@ -43,10 +43,22 @@ Section "MemPalace"
   IfErrors install
     Goto done
   install:
+  ; Only retire the five metadata files shipped by v0.2.0. Data, user files
+  ; and any non-empty directories remain in place.
+  !define OLDINFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.2.0.dist-info"
+  Delete "${OLDINFO}\entry_points.txt"
+  Delete "${OLDINFO}\METADATA"
+  Delete "${OLDINFO}\RECORD"
+  Delete "${OLDINFO}\WHEEL"
+  Delete "${OLDINFO}\licenses\LICENSE"
+  RMDir "${OLDINFO}\licenses"
+  RMDir "${OLDINFO}"
+  !undef OLDINFO
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\MemPalace Evolve"
   SetOutPath "$INSTDIR"
   CreateShortcut "$SMPROGRAMS\MemPalace Evolve\MemPalace Evolve.lnk" "$INSTDIR\MemPalace.exe"
+  CreateShortcut "$SMPROGRAMS\MemPalace Evolve\MemPalace CLI.lnk" "$INSTDIR\MemPalace-CLI.exe"
   CreateShortcut "$SMPROGRAMS\MemPalace Evolve\Quick Start.lnk" "$INSTDIR\QuickStart.txt"
   CreateShortcut "$DESKTOP\MemPalace Evolve.lnk" "$INSTDIR\MemPalace.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "MemPalace Evolve"
@@ -63,6 +75,7 @@ Section "Uninstall"
   SetShellVarContext current
   Delete "$DESKTOP\MemPalace Evolve.lnk"
   Delete "$SMPROGRAMS\MemPalace Evolve\MemPalace Evolve.lnk"
+  Delete "$SMPROGRAMS\MemPalace Evolve\MemPalace CLI.lnk"
   Delete "$SMPROGRAMS\MemPalace Evolve\Quick Start.lnk"
   RMDir "$SMPROGRAMS\MemPalace Evolve"
   !include "${REMOVE}"

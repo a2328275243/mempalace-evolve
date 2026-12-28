@@ -1,0 +1,288 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="MemPalace Evolve"
+ Width="1160" Height="760" MinWidth="900" MinHeight="580" WindowStartupLocation="CenterScreen"
+ FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Background="#FFFFFF" Foreground="#1A302F"
+ TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+ <Window.Resources>
+  <SolidColorBrush x:Key="Ink" Color="#163332"/>
+  <SolidColorBrush x:Key="Teal" Color="#087769"/>
+  <SolidColorBrush x:Key="Muted" Color="#637978"/>
+  <SolidColorBrush x:Key="Line" Color="#E2EAE8"/>
+  <Style TargetType="Button" x:Key="B">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#3C5353"/>
+   <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Height" Value="38"/><Setter Property="Padding" Value="12,0"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="Button">
+     <Grid>
+      <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+      </Border>
+      <Border Name="Tint" IsHitTestVisible="False" CornerRadius="8"/>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="Background" Value="#10045449"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="Background" Value="#26023730"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#2CB69E"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.5"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource B}"/>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource B}">
+   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{StaticResource Teal}"/>
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="19,0"/><Setter Property="Height" Value="40"/>
+  </Style>
+  <Style x:Key="Outlined" TargetType="Button" BasedOn="{StaticResource B}">
+   <Setter Property="BorderBrush" Value="#D4E0DE"/><Setter Property="Background" Value="White"/>
+  </Style>
+  <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource B}">
+   <Setter Property="Height" Value="42"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Margin" Value="0,2"/>
+  </Style>
+  <Style x:Key="Glyph" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="16"/>
+   <Setter Property="FontWeight" Value="Normal"/><Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="0,0,10,0"/>
+  </Style>
+  <Style x:Key="Sub" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontSize" Value="13"/>
+   <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Head" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="FontSize" Value="19"/>
+  </Style>
+  <Style x:Key="Box" TargetType="Border">
+   <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="8"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#D6E1DF"/>
+   <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#129782"/></Trigger></Style.Triggers>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="Background" Value="Transparent"/><Setter Property="CaretBrush" Value="#087769"/>
+   <Setter Property="SelectionBrush" Value="#72D7C5"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Padding" Value="0"/>
+  </Style>
+ </Window.Resources>
+ <Grid Background="White">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="204"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border Background="#F3F7F6" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+   <Grid Name="Sidebar" Margin="14,0">
+    <Grid.RowDefinitions><RowDefinition Height="88"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel Orientation="Horizontal" Margin="9,0,0,0" VerticalAlignment="Center">
+     <Border Width="35" Height="35" CornerRadius="10" Background="#087769">
+      <Path Stroke="White" StrokeLineJoin="Round" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+       VerticalAlignment="Center" HorizontalAlignment="Center" Data="M1,6 L12,1 23,6 12,11 Z M1,11 L12,16 23,11 M1,16 L12,21 23,16"/>
+     </Border>
+     <TextBlock Margin="10,0,0,1" VerticalAlignment="Center" FontFamily="Segoe UI Semibold" FontSize="19" Text="MemPalace"/>
+    </StackPanel>
+    <StackPanel Grid.Row="1">
+     <Button Name="AllButton" Style="{StaticResource Nav}"><DockPanel>
+      <TextBlock Style="{StaticResource Glyph}" Text="&#xE8F1;"/><TextBlock DockPanel.Dock="Right" Name="AllCount" FontSize="13" VerticalAlignment="Center"/>
+      <TextBlock Text="全部记忆" VerticalAlignment="Center"/>
+     </DockPanel></Button>
+     <Button Name="FavoritesButton" Style="{StaticResource Nav}"><DockPanel>
+      <TextBlock Style="{StaticResource Glyph}" Text="&#xE734;"/><TextBlock DockPanel.Dock="Right" Name="FavCount" FontSize="13" VerticalAlignment="Center"/>
+      <TextBlock Text="我的收藏" VerticalAlignment="Center"/>
+     </DockPanel></Button>
+     <Border Background="#DBE5E2" Height="1" Margin="9,19,9,18"/>
+     <TextBlock Style="{StaticResource Sub}" Margin="13,0,0,8" Text="记忆分类" FontWeight="SemiBold"/>
+    </StackPanel>
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Name="Categories"/></ScrollViewer>
+    <StackPanel Grid.Row="3" Margin="0,14,0,16">
+     <Button Name="BackupButton" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE896;"/><TextBlock Text="备份与导入"/></StackPanel></Button>
+     <Button Name="SettingsButton" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/><TextBlock Text="设置与帮助"/></StackPanel></Button>
+     <Border Background="#DBE5E2" Height="1" Margin="9,13,9,17"/>
+     <DockPanel Margin="14,0,11,4"><Ellipse Name="StatusDot" Fill="#F2A341" Width="8" Height="8" Margin="0,0,9,0"/><TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="v0.3.0"/><TextBlock Name="StatusLabel" Style="{StaticResource Sub}" Text="连接中"/></DockPanel>
+    </StackPanel>
+   </Grid>
+  </Border>
+
+  <Grid Grid.Column="1" Name="Workspace">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+   <StackPanel Margin="28,24,28,19" Name="HeaderPanel">
+    <DockPanel Height="42">
+     <Button Name="NewButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" IsEnabled="False" ToolTip="新建记忆  Ctrl+N">
+      <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="14"/><TextBlock Text="新建记忆"/></StackPanel>
+     </Button>
+     <Button Name="RefreshButton" DockPanel.Dock="Right" ToolTip="刷新记忆库" Margin="0,0,9,0" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE72C;"/>
+     <DockPanel VerticalAlignment="Center">
+      <TextBlock Name="PageTitle" FontSize="24" FontWeight="Bold" Text="全部记忆" MaxWidth="350" TextTrimming="CharacterEllipsis"/>
+      <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,4,0,0" Background="#EDF2F1" Padding="9,2" CornerRadius="12">
+       <TextBlock Name="CountLabel" Foreground="#496665" Text="0" FontWeight="SemiBold" FontSize="13"/>
+      </Border>
+     </DockPanel>
+    </DockPanel>
+    <DockPanel Margin="0,18,0,0" Height="41" Name="SearchPanel">
+     <Border DockPanel.Dock="Right" Padding="3" Background="#EFF3F2" CornerRadius="9" Margin="14,0,0,0">
+      <StackPanel Orientation="Horizontal">
+       <Button Name="KeywordButton" Height="35" Content="关键词" MinWidth="72" ToolTip="按文字、标签或分类匹配"/>
+       <Button Name="SemanticButton" Height="35" Content="语义搜索" MinWidth="83" ToolTip="使用本机向量模型按含义查找"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Box}" Padding="13,0,4,0">
+      <DockPanel>
+       <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Foreground="#698280"/>
+       <Button Name="ClearButton" DockPanel.Dock="Right" Width="31" Height="30" Padding="0" ToolTip="清空搜索" FontFamily="Segoe MDL2 Assets" Content="&#xE711;" FontSize="12" Visibility="Collapsed"/>
+       <Grid><TextBlock Name="SearchHint" IsHitTestVisible="False" VerticalAlignment="Center" Margin="2,0" Foreground="#839694" Text="搜索记忆、分类或标签"/>
+        <TextBox Name="SearchBox" AutomationProperties.Name="搜索记忆" MaxLength="500"/></Grid>
+      </DockPanel>
+     </Border>
+    </DockPanel>
+   </StackPanel>
+   <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}">
+    <Grid>
+     <Grid Name="Columns" Visibility="Collapsed">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="39*" MinWidth="245"/><ColumnDefinition Width="61*"/></Grid.ColumnDefinitions>
+      <Border Name="ListPanel" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Background="#FAFBFB">
+       <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="22,15,19,9">
+         <Button Name="PrevButton" DockPanel.Dock="Right" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" Width="28" Padding="0" Height="26" FontSize="12" ToolTip="上一页" Visibility="Collapsed"/>
+         <TextBlock Name="SortLabel" Style="{StaticResource Sub}" VerticalAlignment="Center" Text="最近更新"/>
+        </DockPanel>
+        <Button Name="NextButton" DockPanel.Dock="Bottom" Height="34" Content="下一页" Margin="12,4,12,8" Visibility="Collapsed"/>
+        <ScrollViewer Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12,0,12,10"><StackPanel Name="Notes"/></ScrollViewer>
+       </DockPanel>
+      </Border>
+      <Grid Name="ReadingPane" Grid.Column="1" Margin="25,22,25,23">
+       <Grid Name="Detail">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel>
+         <Button Name="EditButton" DockPanel.Dock="Right" Height="34" Style="{StaticResource Outlined}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE70F;" FontSize="14"/><TextBlock Text="编辑"/></StackPanel></Button>
+         <Button Name="StarButton" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="18" Width="40" Height="34" Padding="0" Margin="0,0,7,0"/>
+         <Border HorizontalAlignment="Left" Background="#E1F4ED" CornerRadius="6" Padding="10,5" VerticalAlignment="Center">
+          <TextBlock Name="DetailRoom" TextTrimming="CharacterEllipsis" FontSize="13" FontWeight="SemiBold" Foreground="#087463"/>
+         </Border>
+        </DockPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Name="DetailScroll" Margin="0,21,0,14" HorizontalScrollBarVisibility="Disabled">
+         <StackPanel>
+          <TextBlock Name="DetailContent" TextWrapping="Wrap" LineHeight="29" FontSize="17" Foreground="#142B2A"/>
+          <WrapPanel Name="TagList" Margin="0,18,0,0"/>
+         </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="0,12,0,0">
+         <DockPanel>
+          <Button Name="DeleteButton" DockPanel.Dock="Right" ToolTip="删除记忆" FontSize="16" FontFamily="Segoe MDL2 Assets" Padding="10,0" Foreground="#B54C47" Content="&#xE74D;"/>
+          <Button Name="CopyButton" DockPanel.Dock="Right" ToolTip="复制全文" FontSize="16" FontFamily="Segoe MDL2 Assets" Padding="10,0" Content="&#xE8C8;"/>
+          <TextBlock Name="DetailTime" VerticalAlignment="Center" Style="{StaticResource Sub}"/>
+         </DockPanel>
+        </Border>
+       </Grid>
+       <Grid Name="Editor" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,12">
+         <TextBlock Name="LengthLabel" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" Text="0 字"/>
+         <TextBlock Name="EditorTitle" Style="{StaticResource Head}" Text="新建记忆"/>
+        </DockPanel>
+        <Border Grid.Row="1" Style="{StaticResource Box}" Padding="12,11,9,10">
+         <Grid>
+          <TextBlock Name="ContentHint" IsHitTestVisible="False" Margin="2,1,0,0" Foreground="#829493" Text="写下想记住的内容…" TextWrapping="Wrap"/>
+          <TextBox Name="EditorContent" TextWrapping="Wrap" VerticalContentAlignment="Top" AcceptsReturn="True" FontSize="16" VerticalScrollBarVisibility="Auto" MaxLength="100000" AutomationProperties.Name="记忆正文"/>
+         </Grid>
+        </Border>
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,10,0">
+          <TextBlock Text="分类" Style="{StaticResource Sub}" Margin="0,0,0,6"/>
+          <Border Style="{StaticResource Box}" Height="38">
+           <DockPanel>
+            <Button DockPanel.Dock="Right" Name="ChooseRoom" Width="30" Height="32" FontFamily="Segoe MDL2 Assets" FontSize="12" Content="&#xE70D;" Padding="0" ToolTip="选择已有分类"/>
+            <TextBox Name="EditorRoom" AutomationProperties.Name="分类" Margin="8,0,0,0" MaxLength="100" ToolTip="直接输入新分类，或选择已有分类"/>
+           </DockPanel>
+          </Border>
+         </StackPanel>
+         <StackPanel Grid.Column="1">
+          <TextBlock Text="标签" Style="{StaticResource Sub}" Margin="0,0,0,6"/>
+          <Border Style="{StaticResource Box}" Height="38" Padding="8,0">
+           <Grid><TextBlock Name="TagsHint" Foreground="#829493" IsHitTestVisible="False" VerticalAlignment="Center" FontSize="13" Text="用逗号分隔，可选"/>
+            <TextBox Name="EditorTags" AutomationProperties.Name="标签" MaxLength="1000"/></Grid>
+          </Border>
+         </StackPanel>
+        </Grid>
+        <DockPanel Grid.Row="3" Margin="0,20,0,0">
+         <Button DockPanel.Dock="Right" Name="SaveButton" Content="保存记忆" ToolTip="保存记忆  Ctrl+S" Style="{StaticResource Primary}"/>
+         <Button DockPanel.Dock="Right" Name="CancelButton" Content="取消" Margin="0,0,8,0"/>
+         <CheckBox Name="EditorStar" VerticalAlignment="Center" VerticalContentAlignment="Center" Content="收藏" Foreground="#405957"/>
+        </DockPanel>
+       </Grid>
+      </Grid>
+     </Grid>
+
+     <StackPanel Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,23" Visibility="Collapsed">
+      <Viewbox Height="142" Margin="0,0,0,13">
+       <Canvas Width="246" Height="150">
+        <Ellipse Width="201" Height="126" Canvas.Left="22" Canvas.Top="13" Fill="#E7F5EF"/>
+        <Ellipse Width="172" Height="10" Canvas.Left="39" Canvas.Top="130" Fill="#CEEAE0"/>
+        <Path Fill="#2B907E" Stroke="#126A60" StrokeThickness="2" StrokeLineJoin="Round" Data="M46,48 L188,48 205,122 174,130 57,123 Z"/>
+        <Path Fill="#C0E7DB" Stroke="#257969" StrokeThickness="2" StrokeLineJoin="Round" Data="M46,42 Q82,29 121,52 Q153,23 194,38 L202,114 Q159,103 126,126 Q98,107 55,117 Z"/>
+        <Path Fill="#FFFEF8" Stroke="#287769" StrokeThickness="2" StrokeLineJoin="Round" Data="M52,33 Q87,23 122,49 Q148,20 187,29 L194,105 Q156,96 126,123 Q95,98 59,108 Z"/>
+        <Path Stroke="#80B8AD" StrokeThickness="2" Data="M122,49 L126,122 M66,57 Q85,53 108,66 M68,70 Q87,67 102,77 M69,83 Q83,80 94,85 M140,66 Q157,54 177,55 M141,79 Q156,68 170,69"/>
+        <Path Fill="#F2AE4D" Stroke="#D58C32" StrokeThickness="1.2" Data="M151,32 L164,29 168,62 161,57 155,65 Z"/>
+        <Path Fill="#E8A542" Data="M209,43 Q211,55 223,57 Q211,59 209,71 Q207,59 195,57 Q207,55 209,43 M104,4 Q105,14 114,15 Q105,17 104,25 Q102,17 94,15 Q102,14 104,4"/>
+        <Path Stroke="#45A594" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M28,79 L36,86 M27,93 L16,92 M38,28 L35,17 M48,23 L53,12"/>
+       </Canvas>
+      </Viewbox>
+      <TextBlock Name="WelcomeTitle" FontWeight="Bold" FontSize="23" Text="从第一条记忆开始" HorizontalAlignment="Center"/>
+      <TextBlock Name="WelcomeText" Margin="0,11,0,22" FontSize="14" Foreground="{StaticResource Muted}" Text="记下灵感、偏好或重要决定，随时在本机找回来。" HorizontalAlignment="Center"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+       <Button Name="WelcomeAction" Style="{StaticResource Primary}" Content="写下第一条记忆"/>
+       <Button Name="WelcomeImport" Style="{StaticResource Outlined}" Margin="12,0,0,0" Height="40" Content="导入已有记忆"/>
+      </StackPanel>
+     </StackPanel>
+     <StackPanel Name="Loading" VerticalAlignment="Center" HorizontalAlignment="Center">
+      <ProgressBar Height="3" Width="168" IsIndeterminate="True" Foreground="{StaticResource Teal}" Background="#E7F2EF" BorderThickness="0"/>
+      <TextBlock Margin="0,15,0,0" Style="{StaticResource Sub}" Text="正在打开本地记忆库…" HorizontalAlignment="Center"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+  </Grid>
+  <Grid Name="Overlay" Grid.ColumnSpan="2" Background="#570F2423" Visibility="Collapsed">
+   <Border CornerRadius="15" Width="524" VerticalAlignment="Center" Background="White" Padding="28,22,28,26">
+    <StackPanel>
+     <DockPanel Margin="0,0,0,14">
+      <Button Name="CloseOverlay" DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="13" Width="32" Height="32" Padding="0" ToolTip="关闭"/>
+      <TextBlock Name="DialogTitle" VerticalAlignment="Center" Style="{StaticResource Head}"/>
+     </DockPanel>
+     <StackPanel Name="BackupPane">
+      <TextBlock Style="{StaticResource Sub}" LineHeight="22" Text="备份包含当前分组中有效的记忆、分类、标签和收藏，不含知识图谱。JSON 文件为明文，请妥善保管。"/>
+      <Border Background="#F2F7F5" CornerRadius="10" Padding="16" Margin="0,18,0,10">
+       <DockPanel><Button Name="ExportButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="导出备份"/>
+        <StackPanel><TextBlock Text="保存到文件" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Sub}" Margin="0,5,0,0" Text="选择保存位置，导出全部记忆。"/></StackPanel>
+       </DockPanel>
+      </Border>
+      <Border Background="#F5F7F8" CornerRadius="10" Padding="16">
+       <DockPanel><Button Name="ImportButton" DockPanel.Dock="Right" Style="{StaticResource Outlined}" Content="选择文件" Padding="19,0"/>
+        <StackPanel><TextBlock Text="从 JSON 导入" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Sub}" Margin="0,5,0,0" Text="保留现有数据，跳过重复和过期的记录。"/></StackPanel>
+       </DockPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel Name="SettingsPane">
+      <TextBlock FontWeight="SemiBold" Text="本机数据目录"/>
+      <DockPanel Margin="0,9,0,6"><Button Name="FolderButton" DockPanel.Dock="Right" Style="{StaticResource Outlined}" Content="打开目录" Margin="12,0,0,0"/><TextBlock Name="DataPath" Style="{StaticResource Sub}" VerticalAlignment="Center" MaxHeight="60" TextTrimming="CharacterEllipsis"/></DockPanel>
+      <TextBlock Name="WingLabel" Style="{StaticResource Sub}"/>
+      <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Name="McpButton" Content="复制配置" Style="{StaticResource Outlined}" Margin="18,0,0,0"/>
+       <StackPanel><TextBlock Text="连接 AI 客户端" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" LineHeight="20" Text="将 MCP 配置添加到受信任的客户端。连接前请关闭桌面端，避免同时写入同一目录。"/></StackPanel>
+      </DockPanel>
+      <Border Height="1" Background="{StaticResource Line}" Margin="0,18"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Name="HealthButton" Content="运行自检" Style="{StaticResource Outlined}"/>
+       <StackPanel><TextBlock FontWeight="SemiBold" Text="本地环境自检"/><TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="检查语义模型、记忆读写和知识图谱。"/></StackPanel>
+      </DockPanel>
+      <TextBlock Style="{StaticResource Sub}" Margin="0,20,0,0" Text="快捷键    Ctrl+N 新建    Ctrl+F 搜索    Ctrl+S 保存    Esc 取消"/>
+     </StackPanel>
+     <TextBlock Name="DialogFeedback" LineHeight="21" TextWrapping="Wrap" Margin="0,16,0,0" Foreground="{StaticResource Teal}" Visibility="Collapsed"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <Border Name="Toast" Grid.ColumnSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="15,0,15,25"
+    Background="#163E38" CornerRadius="9" Padding="20,11" Visibility="Collapsed" IsHitTestVisible="False">
+   <TextBlock Name="ToastText" Foreground="White" MaxWidth="625" TextWrapping="Wrap"/>
+  </Border>
+ </Grid>
+</Window>

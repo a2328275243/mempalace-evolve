@@ -16,6 +16,7 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 try:
     from typing import Self
@@ -51,6 +52,35 @@ _ROOM_TYPE_MAP = {
     "progress": EPISODIC,
     "general": EPISODIC,
 }
+
+
+def _available_sources(
+    collection, wing: str, candidates: dict[tuple[str, str], str]
+) -> dict[tuple[str, str], str]:
+    """Choose fresh source keys only for IDs occupied by edited or expired records."""
+    from mempalace_evolve.core.chroma_helper import _make_drawer_id
+    from mempalace_evolve.exceptions import StorageError
+
+    if not candidates:
+        return {}
+    ids = {_make_drawer_id(wing, room, key, 0): (room, key) for room, key in candidates}
+    try:
+        occupied = collection.get(ids=list(ids), include=["documents", "metadatas"])
+    except Exception as exc:
+        raise StorageError("Could not check for edited memories") from exc
+    sources = {(room, key): key for room, key in candidates}
+    for doc_id, text, meta in zip(occupied["ids"], occupied["documents"], occupied["metadatas"]):
+        pair = ids[doc_id]
+        # Another client may already have stored this exact content.
+        if (
+            meta.get("wing") == wing
+            and meta.get("room") == pair[0]
+            and text == candidates[pair]
+            and not is_expired(meta)
+        ):
+            continue
+        sources[pair] = f"{pair[1]}_{uuid4().hex}"
+    return sources
 
 
 class MemPalace:
@@ -293,6 +323,8 @@ class MemPalace:
         # in metadata, separate from the deterministic content-based ID.
         source_key = f"sdk_{content_hash}"
         extra_meta["source_file"] = source or source_key
+        identity = (room, source_key)
+        source_key = _available_sources(collection, self._wing, {identity: content})[identity]
         chunk_index = 0
         stored = add_drawer(
             collection,
@@ -1438,13 +1470,12 @@ class MemPalace:
             raise StorageError("Failed to initialize ChromaDB collection")
 
         drawers = []
-        ids = []
+        hashes = set()
         for mem in memories:
             if not isinstance(mem, dict):
                 raise ValidationError("Each batch memory must be a dictionary")
             content_text = str(mem.get("content", ""))
             if not content_text.strip():
-                ids.append("")  # placeholder for skipped invalid item
                 continue
             room = str(mem.get("room", "general"))
             meta = dict(mem.get("metadata") or {})
@@ -1464,6 +1495,7 @@ class MemPalace:
                 meta["tags"] = ",".join(tags_val)
 
             content_hash = hashlib.md5(content_text.encode()).hexdigest()[:12]
+            hashes.add(content_hash)
             source_key = f"sdk_{content_hash}"
             meta["source_file"] = source or source_key
 
@@ -1478,11 +1510,38 @@ class MemPalace:
                     "extra_meta": meta,
                 }
             )
-            ids.append(_make_drawer_id(self._wing, room, source_key, 0))
+        if not drawers:
+            return BatchRememberResult(total=len(memories))
 
-        added, skipped = batch_add_drawers(collection, drawers)
+        # Desktop updates keep stable IDs. Look up the current content, not the
+        # ID derived from text that might since have been edited or moved.
+        try:
+            found = collection.get(
+                where={"$and": [{"wing": self._wing}, {"content_hash": {"$in": list(hashes)}}]},
+                include=["documents", "metadatas"],
+            )
+        except Exception as exc:
+            raise StorageError("Could not check for existing memories") from exc
+        existing = {
+            (meta.get("room", "general"), text): doc_id
+            for doc_id, meta, text in zip(found["ids"], found["metadatas"], found["documents"])
+            if not is_expired(meta)
+        }
+        pending = [d for d in drawers if (d["room"], d["content"]) not in existing]
+        sources = _available_sources(
+            collection, self._wing, {(d["room"], d["source_file"]): d["content"] for d in pending}
+        )
+        for d in pending:
+            d["source_file"] = sources[d["room"], d["source_file"]]
+            existing[d["room"], d["content"]] = _make_drawer_id(
+                self._wing, d["room"], d["source_file"], 0
+            )
+        added, _ = batch_add_drawers(collection, pending)
         return BatchRememberResult(
-            total=len(memories), stored=added, duplicates=skipped, ids=[i for i in ids if i]
+            total=len(memories),
+            stored=added,
+            duplicates=len(drawers) - added,
+            ids=[existing[d["room"], d["content"]] for d in drawers],
         )
 
     def batch_forget(self, drawer_ids) -> BatchForgetResult:

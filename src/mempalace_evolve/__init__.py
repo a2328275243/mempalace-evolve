@@ -26,7 +26,7 @@ from mempalace_evolve.models import (
     DoctorReport,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = [
     "MemPalace",
     "AsyncMemPalace",

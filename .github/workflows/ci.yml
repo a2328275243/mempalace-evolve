@@ -59,6 +59,17 @@ jobs:
         if: runner.os == 'Windows'
         run: python -m pytest tests/ -v --tb=short --ignore=tests/benchmarks --cov=mempalace_evolve --cov-report=xml --cov-report=term-missing
 
+      - name: Test desktop controls and persistence across restarts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MEMPALACE_EMBEDDING_BACKEND: hash
+        run: |
+          $kit = Join-Path $env:RUNNER_TEMP 'desktop-smoke'
+          New-Item -ItemType Directory -Path $kit | Out-Null
+          New-Item -ItemType Junction -Path "$kit\runtime" -Target $env:pythonLocation | Out-Null
+          ./tools/windows/compile.ps1 -Kit $kit -SmokeTest
+
       - name: Upload coverage to Codecov
         if: matrix.python-version == '3.12'
         uses: codecov/codecov-action@v5

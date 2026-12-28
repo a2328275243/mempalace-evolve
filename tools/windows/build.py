@@ -39,6 +39,11 @@ def main():
     verify(stage / "embed.zip", PYTHON_SHA)
     verify(stage / "nsis.zip", NSIS_SHA)
     verify(args.model, MODEL_SHA)
+    if any(
+        p.name != f"mempalace_evolve-{version}.dist-info"
+        for p in site.glob("mempalace_evolve-*.dist-info")
+    ):
+        raise ValueError("A different MemPalace version is staged. Use a fresh directory.")
     if not runtime.exists():
         with zipfile.ZipFile(stage / "embed.zip") as z:
             z.extractall(runtime)
@@ -99,29 +104,48 @@ def main():
         + "\n",
         encoding="utf-8",
     )
-    compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    powershell = shutil.which("pwsh.exe") or (
+        Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
     subprocess.run(
         [
-            compiler,
-            "/nologo",
-            "/platform:x64",
-            "/optimize+",
-            "/target:exe",
-            f"/out:{kit / 'MemPalace.exe'}",
-            HERE / "Launcher.cs",
+            powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            HERE / "compile.ps1",
+            "-Kit",
+            kit,
         ],
         check=True,
     )
-    exe = kit / "MemPalace.exe"
-    if subprocess.check_output([exe, "--version"], text=True).strip() != f"mempalace {version}":
-        raise ValueError("Wheel version does not match the executable")
-    subprocess.run([exe, "doctor"], check=True)
+    for filename in ("MemPalace.exe", "MemPalace-CLI.exe"):
+        actual = subprocess.check_output([kit / filename, "--version"], text=True).strip()
+        if actual != f"mempalace {version}":
+            raise ValueError(f"Wheel version does not match {filename}")
+    subprocess.run([kit / "MemPalace-CLI.exe", "doctor"], check=True)
 
-    # No absolute-path pip wrappers, bytecode, local databases or installer logs.
+    # Keep developer tools (e.g. a GUI smoke-test host) out of both distributions.
+    root_files = {
+        "MemPalace.exe",
+        "MemPalace-CLI.exe",
+        "LICENSE.txt",
+        "NSIS-LICENSE.txt",
+        "Apache-2.0.txt",
+        "QuickStart.txt",
+        "THIRD_PARTY_NOTICES.txt",
+    }
     files = sorted(
         p.relative_to(kit)
         for p in kit.rglob("*")
-        if p.is_file() and not p.is_relative_to(site / "bin") and "__pycache__" not in p.parts
+        if p.is_file()
+        and (
+            p.is_relative_to(runtime)
+            or p.is_relative_to(model_dir)
+            or (p.parent == kit and p.name in root_files)
+        )
+        and not p.is_relative_to(site / "bin")
+        and "__pycache__" not in p.parts
     )
     if any(
         f.suffix.lower() in {".pyc", ".sqlite3", ".db", ".log"}
