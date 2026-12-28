@@ -49,7 +49,9 @@ client.close()
         return json.loads(result.stdout)
 
     with closing(DesktopClient()) as desktop:
-        pid = desktop.dispatch(dict(op="service_status"))["pid"]
+        status = desktop.dispatch(dict(op="service_status"))
+        assert "_launcher" not in status and "model_dir" not in status
+        pid = status["pid"]
         assert pid != os.getpid()
         with ThreadPoolExecutor(3) as pool:
             results = list(pool.map(store, range(3)))

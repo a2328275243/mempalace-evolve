@@ -122,7 +122,7 @@
      </Button>
      <Border Background="#284B4F" Height="1" Margin="10,11,10,16"/>
      <DockPanel Margin="13,0,11,0"><Ellipse Name="StatusDot" Fill="#F2A341" Width="8" Height="8" Margin="0,0,8,0"/>
-      <TextBlock DockPanel.Dock="Right" Foreground="#92B6B6" Text="v0.5.0" FontSize="12"/>
+      <TextBlock DockPanel.Dock="Right" Foreground="#92B6B6" Text="v0.5.1" FontSize="12"/>
       <TextBlock Name="StatusLabel" FontSize="12" Foreground="#BDDBD9" Text="连接中"/>
      </DockPanel>
     </StackPanel>
@@ -151,7 +151,7 @@
      <Border DockPanel.Dock="Right" Padding="3" Background="#EFF3F2" CornerRadius="9" Margin="14,0,0,0">
       <StackPanel Orientation="Horizontal">
        <Button Name="HybridButton" Height="35" Content="智能混合" MinWidth="85" ToolTip="结合语义和 BM25，再按短语、型号与记忆状态重排"/>
-       <Button Name="DeepButton" Height="35" Content="深度重排" MinWidth="85" ToolTip="用本机交叉编码器逐对精排前 12 条候选，耗时较长"/>
+       <Button Name="DeepButton" Height="35" Content="深度重排" MinWidth="85" ToolTip="候选难以区分时扩大精排范围，最多 12 条"/>
        <Button Name="SemanticButton" Height="35" Content="语义" MinWidth="57" ToolTip="中文查询优先使用本机 BGE 模型"/>
        <Button Name="Bm25Button" Height="35" Content="BM25" MinWidth="64" ToolTip="按词频和区分度查找关键词、型号及错误码"/>
        <Button Name="KeywordButton" Height="35" Content="精确" MinWidth="56" ToolTip="按正文、标签或分类中的连续文字匹配"/>
@@ -326,6 +326,13 @@
       <DockPanel>
        <Button DockPanel.Dock="Right" Name="HealthButton" Content="运行自检" Style="{StaticResource Outlined}"/>
        <StackPanel><TextBlock FontWeight="SemiBold" Text="本地环境自检"/><TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="检查语义模型、记忆读写和知识图谱。"/></StackPanel>
+      </DockPanel>
+      <Border Height="1" Background="{StaticResource Line}" Margin="0,16"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Name="ClearCacheButton" Content="清理缓存" Style="{StaticResource Outlined}" Margin="16,0,0,0"/>
+       <StackPanel><TextBlock Text="中文向量缓存" FontWeight="SemiBold"/>
+        <TextBlock Style="{StaticResource Sub}" Margin="0,5,0,0" LineHeight="20" Text="在本机复用已计算的向量，重启后无需重算整库。缓存不随完整备份迁移。"/>
+       </StackPanel>
       </DockPanel>
       <TextBlock Style="{StaticResource Sub}" Margin="0,20,0,0" Text="快捷键    Ctrl+N 新建    Ctrl+F 搜索    Ctrl+S 保存    Esc 取消"/>
      </StackPanel>

@@ -24,6 +24,9 @@ def evolve_low_score_cleanup(
     purge_days: int = 90,
     min_score: float = 0.30,
     protected_rooms: list[str] | None = None,
+    *,
+    wing=None,
+    invalidate=None,
 ) -> dict:
     """低分清理：评分 < min_score 且超过 purge_days 未访问 → 删除
 
@@ -34,6 +37,7 @@ def evolve_low_score_cleanup(
         ttl_days=purge_days,
         ttl_summary_days=purge_days * 2,
         min_importance=min_score,
+        wing=wing,
     )
 
     # Filter out protected rooms
@@ -45,6 +49,8 @@ def evolve_low_score_cleanup(
 
     ids = [e["id"] for e in expired]
     result = purge_expired(collection, ids)
+    if result["purged"] and invalidate is not None:
+        invalidate(ids)
     return {"action": "low_score_cleanup", "purged": result["purged"]}
 
 
@@ -122,12 +128,13 @@ def evolve_candidate_promotion(
     }
 
 
-def evolve_orphan_entities(dry_run: bool = True) -> dict:
+def evolve_orphan_entities(dry_run: bool = True, *, kg=None) -> dict:
     """孤立实体清理：KG 中无任何关系的实体 → 删除"""
     try:
         from mempalace_evolve.core.knowledge_graph import KnowledgeGraph
 
-        kg = KnowledgeGraph()
+        if kg is None:
+            kg = KnowledgeGraph()
     except (ImportError, Exception):
         return {"action": "orphan_cleanup", "skipped": True}
 
@@ -239,6 +246,10 @@ def run_opportunistic_evolve(
     promote_score: float = 0.45,
     stale_days: int = 180,
     protected_rooms: list[str] | None = None,
+    *,
+    wing=None,
+    kg=None,
+    invalidate=None,
 ) -> dict:
     """执行完整的被动进化流程（四项维护）。"""
     results = {}
@@ -248,11 +259,13 @@ def run_opportunistic_evolve(
         purge_days=purge_days,
         min_score=min_score,
         protected_rooms=protected_rooms,
+        wing=wing,
+        invalidate=invalidate,
     )
     results["candidate_promotion"] = evolve_candidate_promotion(
         collection, dry_run=dry_run, promote_score=promote_score
     )
-    results["orphan_cleanup"] = evolve_orphan_entities(dry_run=dry_run)
+    results["orphan_cleanup"] = evolve_orphan_entities(dry_run=dry_run, kg=kg)
     results["stale_decisions"] = evolve_stale_decisions(
         collection, dry_run=dry_run, stale_days=stale_days
     )

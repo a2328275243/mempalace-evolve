@@ -10,6 +10,8 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+from size_profile import RERANKER_FILES, payload_files
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PYTHON_SHA = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
@@ -27,6 +29,11 @@ def main():
     parser.add_argument("stage", type=Path)
     parser.add_argument("--wheel", required=True, type=Path)
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument(
+        "--lite",
+        action="store_true",
+        help="Build the smaller offline edition without the optional mMARCO model",
+    )
     args = parser.parse_args()
     stage = args.stage.resolve()
     kit = stage / "MemPalace-Evolve"
@@ -35,7 +42,8 @@ def main():
     out = stage / "release"
     out.mkdir(parents=True, exist_ok=True)
     version = args.wheel.name.split("-")[1]
-    name = f"MemPalace-Evolve-{version}-Windows-x64"
+    suffix = "-Lite" if args.lite else ""
+    name = f"MemPalace-Evolve-{version}-Windows-x64{suffix}"
     verify(stage / "embed.zip", PYTHON_SHA)
     verify(stage / "nsis.zip", NSIS_SHA)
     verify(args.model, MODEL_SHA)
@@ -90,23 +98,40 @@ def main():
     bundle_zh.mkdir(parents=True, exist_ok=True)
     for file in ("model_quantized.onnx", "tokenizer.json", "LICENSE.txt", "SOURCES.txt"):
         shutil.copyfile(zh_dir / file, bundle_zh / file)
-    ce_dir = stage / "ce-model"
-    subprocess.run(
-        [sys.executable, ROOT / "tools/fetch_reranker.py", "--output", ce_dir, "--verify-only"],
-        check=True,
-    )
-    bundle_ce = kit / "models/mmarco"
-    bundle_ce.mkdir(parents=True, exist_ok=True)
-    ce_files = {"model_quint8_avx2.onnx", "tokenizer.json", "LICENSE.txt", "SOURCES.txt"}
-    for file in ce_files:
-        shutil.copyfile(ce_dir / file, bundle_ce / file)
+    if not args.lite:
+        ce_dir = stage / "ce-model"
+        subprocess.run(
+            [sys.executable, ROOT / "tools/fetch_reranker.py", "--output", ce_dir, "--verify-only"],
+            check=True,
+        )
+        bundle_ce = kit / "models/mmarco"
+        bundle_ce.mkdir(parents=True, exist_ok=True)
+        for file in RERANKER_FILES:
+            shutil.copyfile(ce_dir / file, bundle_ce / file)
     shutil.copyfile(ROOT / "LICENSE", kit / "LICENSE.txt")
     shutil.copyfile(stage / "nsis-3.13/COPYING", kit / "NSIS-LICENSE.txt")
     shutil.copyfile(
         next(site.glob("chromadb-*.dist-info/licenses/LICENSE")), kit / "Apache-2.0.txt"
     )
+    introduction = ""
+    if args.lite:
+        introduction = (
+            "MemPalace Evolve Lite\n\n"
+            "本版内置中文 BGE、MiniLM 和 BM25，默认使用智能混合检索。"
+            "深度重排模型需另外安装。请从相同版本的完整 ZIP 将 models\\mmarco "
+            "文件夹复制到轻量版的 models 下，然后重启应用和客户端。\n"
+            "Lite includes BGE, MiniLM and BM25. For deep reranking, copy the entire "
+            "models\\mmarco folder from the same version's full ZIP, then restart.\n\n"
+        )
     (kit / "QuickStart.txt").write_text(
-        (HERE / "QuickStart.txt").read_text(encoding="utf-8"), encoding="utf-8-sig"
+        introduction + (HERE / "QuickStart.txt").read_text(encoding="utf-8"), encoding="utf-8-sig"
+    )
+    deep_notice = (
+        ""
+        if args.lite
+        else (
+            "mMARCO mMiniLMv2-L12-H384-v1, Apache-2.0. See models/mmarco/LICENSE.txt and SOURCES.txt.\n"
+        )
     )
     sources = []
     for line in (HERE / "requirements.txt").read_text(encoding="ascii").splitlines():
@@ -123,7 +148,7 @@ def main():
         "See Apache-2.0.txt.\n"
         "BGE-small-zh-v1.5 (BAAI), MIT, quantized ONNX conversion by Xenova. "
         "See models/bge-small-zh-v1.5/LICENSE.txt and SOURCES.txt.\n"
-        "mMARCO mMiniLMv2-L12-H384-v1, Apache-2.0. See models/mmarco/LICENSE.txt and SOURCES.txt.\n"
+        f"{deep_notice}"
         "Original third-party notices are retained under "
         "runtime/Lib/site-packages, including onnxruntime/ThirdPartyNotices.txt.\n\n"
         "Bundled Python packages and corresponding upstream source downloads:\n"
@@ -152,34 +177,7 @@ def main():
             raise ValueError(f"Wheel version does not match {filename}")
     subprocess.run([kit / "MemPalace-CLI.exe", "doctor"], check=True)
 
-    # Keep developer tools (e.g. a GUI smoke-test host) out of both distributions.
-    root_files = {
-        "MemPalace.exe",
-        "MemPalace-CLI.exe",
-        "LICENSE.txt",
-        "NSIS-LICENSE.txt",
-        "Apache-2.0.txt",
-        "QuickStart.txt",
-        "THIRD_PARTY_NOTICES.txt",
-    }
-    files = sorted(
-        p.relative_to(kit)
-        for p in kit.rglob("*")
-        if p.is_file()
-        and (
-            p.is_relative_to(runtime)
-            or p.is_relative_to(model_dir)
-            or (p.parent == bundle_ce and p.name in ce_files)
-            or (
-                p.parent == bundle_zh
-                and p.name
-                in {"model_quantized.onnx", "tokenizer.json", "LICENSE.txt", "SOURCES.txt"}
-            )
-            or (p.parent == kit and p.name in root_files)
-        )
-        and not p.is_relative_to(site / "bin")
-        and "__pycache__" not in p.parts
-    )
+    files = payload_files(kit, lite=args.lite)
     if any(
         f.suffix.lower() in {".pyc", ".sqlite3", ".db", ".log"}
         or f.name in {"direct_url.json", ".env", ".mempalace_manifest.json", "endpoint.json"}
@@ -197,10 +195,10 @@ def main():
         if any(needle in raw for needle in needles):
             raise ValueError("Package contains a build machine path. Inspect staging locally.")
     with zipfile.ZipFile(
-        out / f"{name}-Portable.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=5
+        out / f"{name}-Portable.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9
     ) as z:
         for f in files:
-            z.write(kit / f, Path(kit.name) / f)
+            z.write(kit / f, Path(kit.name + suffix) / f)
 
     # Delete only the installed files. User-created files and data stay untouched.
     install, remove, directories = [], [], set()
@@ -218,14 +216,15 @@ def main():
         if d.parts:
             remove.append(f'RMDir "$INSTDIR\\{d}"')
     for key, rows in (("files", install), ("remove", remove)):
-        (stage / f"{key}.nsh").write_text("\n".join(rows) + "\n", encoding="utf-8-sig")
+        (stage / f"{key}{suffix}.nsh").write_text("\n".join(rows) + "\n", encoding="utf-8-sig")
     subprocess.run(
         [
             stage / "nsis-3.13/makensis.exe",
             "/V2",
+            *(["/DLITE"] if args.lite else []),
             f"/DVERSION={version}",
-            f"/DFILES={stage / 'files.nsh'}",
-            f"/DREMOVE={stage / 'remove.nsh'}",
+            f"/DFILES={stage / f'files{suffix}.nsh'}",
+            f"/DREMOVE={stage / f'remove{suffix}.nsh'}",
             f"/DOUTFILE={out / (name + '-Setup.exe')}",
             HERE / "Setup.nsi",
         ],

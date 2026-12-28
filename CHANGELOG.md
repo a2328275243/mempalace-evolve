@@ -2,6 +2,15 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.5.1] - 2026-12-28
+
+- Add Chinese question and evidence matching for reasons, decisions, constraints and policy changes.
+- Select up to 12 cross-encoder candidates by score gap and reuse identical batches in memory.
+- Cache Chinese document vectors across restarts, re-encode changed chunks and offer cache clearing in the desktop settings.
+- Scope cleanup, compression and graph updates to the intended library and wing. Keep previews read-only.
+- Offer smaller Lite packages alongside Full, with separate shortcuts and the same local data directory.
+- Include a reproducible comparison against 0.5.0, reporting both improvements and failures on an independent challenge set.
+
 ## [0.5.0] - 2026-12-28
 
 - Use local Chinese BGE embeddings for Chinese queries, retaining the original Chroma collection for compatibility.

@@ -1,8 +1,4 @@
-"""Query-time retrieval shared by the SDK, adapters and Windows library.
-
-Chroma remains the system of record. The independent Chinese index never writes
-its 512-dimensional vectors into the existing 384-dimensional collection.
-"""
+"""Scoped retrieval with an independent, rebuildable Chinese vector cache."""
 
 from __future__ import annotations
 
@@ -16,6 +12,8 @@ from datetime import datetime, timezone
 
 from mempalace_evolve.core.lexical import BM25Index, fuse, rerank
 from mempalace_evolve.core.lifecycle import is_expired
+from mempalace_evolve.core.vector_cache import VectorCache
+from mempalace_evolve.core.intent import semantic_view
 from mempalace_evolve.core.zh_encoder import get_encoder
 from mempalace_evolve.exceptions import ValidationError
 
@@ -25,8 +23,23 @@ MODES = ("semantic", "bm25", "fusion", "hybrid", "deep")
 DEEP_POOL = 12
 
 
-def _cross_rank(query, rows, records):
-    """Rerank a fixed prefix only; changing the requested page size keeps the same order."""
+def _pool_size(rows):
+    """Spend more on near ties. Never use the requested page size as a signal."""
+    if len(rows) <= 4:
+        return len(rows)
+    best = rows[0]["score"]
+    tight = sum(row["score"] >= best - 0.055 for row in rows[:DEEP_POOL])
+    if tight >= 9:
+        return min(DEEP_POOL, len(rows))
+    if tight >= 4:
+        return min(8, len(rows))
+    if best - rows[1]["score"] > 0.15:
+        return 4
+    return min(6, len(rows))
+
+
+def _cross_rank(query, rows, records, cache):
+    """Recheck an adaptive prefix. Cache whole batches to keep quantization identical."""
     from mempalace_evolve.core.cross_encoder import get_reranker
 
     model = get_reranker()
@@ -34,11 +47,22 @@ def _cross_rank(query, rows, records):
         row["cross_encoder"] = None
     if model is None or not rows:
         return
-    window = rows[:DEEP_POOL]
+    window = rows[: _pool_size(rows)]
+    texts = [records[row["id"]]["content"] for row in window]
+    batch_key = (
+        model.name,
+        hashlib.sha256(query.encode()).digest(),
+        tuple(hashlib.sha256(text.encode()).digest() for text in texts),
+    )
+    reused = batch_key in cache
     try:
-        logits = model.score(query, [records[row["id"]]["content"] for row in window])
+        logits = cache[batch_key] if reused else model.score(query, texts)
         if len(logits) != len(window) or not all(math.isfinite(v) for v in logits):
             raise ValueError("Invalid pair scores")
+        cache[batch_key] = tuple(logits)
+        cache.move_to_end(batch_key)
+        if len(cache) > 128:
+            cache.popitem(last=False)
     except Exception as exc:
         logger.warning(
             "Deep reranking unavailable (%s); retaining hybrid order", type(exc).__name__
@@ -46,13 +70,16 @@ def _cross_rank(query, rows, records):
         return
     for row, logit in zip(window, logits):
         row["cross_encoder"] = model.name
+        row["pair_count"] = len(window)
+        row["pair_cache_hit"] = reused
         row["logit"] = logit
         row["hybrid_score"] = row["score"]
         # Compress the uncalibrated logit to a bounded ranking signal. It is
         # not a probability and never replaces the exact-match evidence.
         pair = 0.5 + 0.5 * math.tanh(logit / 6.0)
-        row["score"] = 0.4 * row["hybrid_score"] + 0.6 * pair
-    rows[:DEEP_POOL] = sorted(window, key=lambda r: (-r["score"], r["id"]))
+        role = row.get("features", {}).get("intent", 0.0)
+        row["score"] = 0.4 * row["hybrid_score"] + 0.6 * pair + 0.6 * role
+    rows[: len(window)] = sorted(window, key=lambda r: (-r["score"], r["id"]))
 
 
 def eligible(
@@ -124,11 +151,15 @@ def _chunks(text):
 
 
 class RetrievalIndex:
-    """Bounded, in-memory accelerators private to a single MemPalace instance."""
+    """Per-instance hot index backed by disposable, per-library document vectors."""
 
-    def __init__(self):
+    def __init__(self, root=None):
         self._lock = threading.RLock()
         self._vectors = OrderedDict()
+        self._pairs = OrderedDict()
+        self._cache = VectorCache(root)
+        self._pruned = False
+        self.last_index = {}
         self._snapshot = None
         self._lexical = None
 
@@ -137,13 +168,22 @@ class RetrievalIndex:
         with self._lock:
             self._lexical = None
             self._snapshot = None
+            self._pairs.clear()
             if keys is None:
                 self._vectors.clear()
             else:
                 changed = set(keys)
+                self._cache.invalidate(changed)
                 for k in list(self._vectors):
                     if k[1] in changed:
                         del self._vectors[k]
+
+    def clear_cache(self, *, strict=False):
+        with self._lock:
+            self.invalidate()
+            self._pruned = False
+            self.last_index = {}
+            return self._cache.clear(strict=strict)
 
     def _bm25(self, records):
         # A changing score / last_accessed does not require new postings.
@@ -159,7 +199,15 @@ class RetrievalIndex:
     def _chinese(self, encoder, query, records):
         import numpy as np
 
-        vector = encoder.encode([query], query=True)[0]
+        view = semantic_view(query)
+        if view:
+            first, second = encoder.encode([query, view], query=True)
+            vector = 0.65 * first + 0.35 * second
+            norm = np.linalg.norm(vector)
+            if norm > 0:
+                vector = vector / norm
+        else:
+            vector = encoder.encode([query], query=True)[0]
         chunks = []
         starts = []
         keys = []
@@ -177,6 +225,19 @@ class RetrievalIndex:
             else:
                 self._vectors.move_to_end(k)
             vectors.append(value)
+        in_memory = len(keys) - len(missing)
+        if missing:
+            cached = self._cache.lookup((keys[i] for i in missing), vector.shape[-1])
+            gaps = []
+            for i in missing:
+                key = keys[i]
+                if key not in cached:
+                    gaps.append(i)
+                else:
+                    vectors[i] = self._vectors[key] = cached[key]
+            missing = gaps
+            while len(self._vectors) > 24000:
+                self._vectors.popitem(last=False)
         for start in range(0, len(missing), 64):
             ids = missing[start : start + 64]
             batch = encoder.encode([chunks[i] for i in ids])
@@ -185,6 +246,13 @@ class RetrievalIndex:
                 vectors[i] = self._vectors[k] = embedding.copy()
                 if len(self._vectors) > 24000:
                     self._vectors.popitem(last=False)
+            self._cache.put({keys[i]: vectors[i] for i in ids})
+        self.last_index = {
+            "chunks": len(keys),
+            "encoded": len(missing),
+            "memory": in_memory,
+            "disk": len(keys) - in_memory - len(missing),
+        }
         scores = np.maximum.reduceat(np.einsum("ij,j->i", np.asarray(vectors), vector), starts)
         return {r["id"]: float(s) for r, s in zip(records, scores)}
 
@@ -192,6 +260,13 @@ class RetrievalIndex:
         encoder = get_encoder() if _CJK.search(query) else None
         if encoder is not None:
             try:
+                if not self._pruned and self._cache.enabled and self._cache.path.is_file():
+                    # Scope filters cannot be used here: other wings share this cache.
+                    try:
+                        self._cache.prune(collection.get(include=[])["ids"])
+                        self._pruned = True
+                    except Exception:
+                        logger.debug("Skipping optional vector cache maintenance")
                 return self._chinese(encoder, query, records), encoder.name
             except Exception as exc:
                 logger.warning(
@@ -261,7 +336,7 @@ class RetrievalIndex:
             if not ranked and dense:
                 ranked = [{"id": key, "score": value} for key, value in dense[:depth]]
             if mode == "deep":
-                _cross_rank(query, ranked, by_id)
+                _cross_rank(query, ranked, by_id, self._pairs)
                 ranked = ranked[:limit]
         else:
             order = {"semantic": dense, "bm25": sparse, "fusion": fused}[mode]

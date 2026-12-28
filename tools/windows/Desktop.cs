@@ -97,6 +97,19 @@ internal sealed partial class DesktopApp {
         View.Height = Math.Min(View.Height, Math.Max(View.MinHeight, SystemParameters.WorkArea.Height - 32));
         View.Width = Math.Min(View.Width, Math.Max(View.MinWidth, SystemParameters.WorkArea.Width - 30));
         BindManager();
+        string modelDir=Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"models","mmarco");
+        bool deepAvailable=File.Exists(Path.Combine(modelDir,"model_quint8_avx2.onnx")) &&
+            File.Exists(Path.Combine(modelDir,"tokenizer.json"));
+        Show("DeepButton",deepAvailable);
+        if(!deepAvailable) View.Title += " Lite";
+        Btn("ClearCacheButton").Click += async delegate {
+            if(!Confirm("清理此数据目录下各分组的检索缓存？保留记忆、图谱与历史版本。下次中文检索需要重新建立索引。"))return;
+            await Execute("清理缓存",async ()=>{
+                var reply=await db.Send(new {op="clear_vector_cache"});
+                if(page=="") ResetFilter(room,starred);
+                Feedback(Str(reply,"message"));
+            });
+        };
         View.Loaded += delegate { OpenFeature("Home"); };
         View.Closing += (s,e) => {
             if (busy) { Toast("操作正在进行，请稍后关闭。"); e.Cancel = true; }
@@ -156,7 +169,7 @@ internal sealed partial class DesktopApp {
         };
         Btn("McpButton").Click += delegate {
             var config = new { mcpServers = new { mempalace = new {
-                command = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MemPalace-CLI.exe"), args = new[] {"mcp"},
+                command = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "MemPalace-CLI.exe"), args = new[] {"mcp"},
                 env = new { MEMPALACE_PATH = Launcher.DataDirectory, MEMPALACE_WING = Launcher.Wing }
             } } };
             Copy(new JavaScriptSerializer().Serialize(config));
@@ -242,7 +255,7 @@ internal sealed partial class DesktopApp {
             btn.Foreground=Color(active ? "#087769" : "#425857");
             if(active)btn.Background=Brushes.White;
         }
-        Label("SearchHint").Text = searchMode=="deep" ? "输入完整问题，精排前 12 条" :
+        Label("SearchHint").Text = searchMode=="deep" ? "输入完整问题，按相关度动态精排" :
             searchMode=="hybrid" ? "输入问题、关键词或设备型号" :
             searchMode=="semantic" ? "描述你要找的内容，按含义搜索" :
             searchMode=="bm25" ? "按关键字、数字或完整型号排序" : "精确查找正文、分类或标签";
@@ -273,7 +286,7 @@ internal sealed partial class DesktopApp {
         string q = Input("SearchBox").Text.Trim();
         bool track = trackQuery; trackQuery = false;
         if(q.Length>0 && searchMode!="keyword" && searchMode!="bm25")
-            Label("SortLabel").Text = "检索中… 首次建立语义索引需要一些时间";
+            Label("SortLabel").Text = "检索中… 只为新增或变更的片段计算向量";
         var result = await db.Send(new { op="list", q=q, room=room, favorite=starred, track=track,
             mode=searchMode, offset=offset, limit=PageSize }, q.Length > 0 ? 600 : 90);
         evidence=result["evidence"] as Map ?? new Map();
@@ -292,7 +305,7 @@ internal sealed partial class DesktopApp {
         Show("PrevButton", offset > 0); Show("NextButton", offset + PageSize < total);
         bool deepActive=object.Equals(result["deep_active"],true);
         Label("SortLabel").Text = (q.Length==0 || searchMode=="keyword" ? "最近更新" :
-            searchMode=="deep" ? (deepActive ? "深度重排 · 前 "+Math.Min(12,total)+" 条" : total==0?"无匹配结果":"未启用深度模型 · 混合排序") :
+            searchMode=="deep" ? (deepActive ? "深度重排 · 前 "+Str(result,"pair_count")+" 条" : total==0?"无匹配结果":"未启用深度模型 · 混合排序") :
             searchMode=="hybrid" ? "混合检索 · 已重排" : searchMode=="bm25" ? "BM25 相关度" : "语义相似度") +
             (total > PageSize ? "   " + (offset+1) + "–" + Math.Min(offset+PageSize,total) : "");
         RenderCategories(((System.Collections.IEnumerable)result["rooms"]).Cast<Map>());
@@ -402,6 +415,12 @@ internal sealed partial class DesktopApp {
                 if(Convert.ToDouble(features["identifier_match"])>0) sources.Add("型号或数字匹配");
                 if(Convert.ToDouble(features["identifier_conflict"])>0) sources.Add("型号或数字有差异");
                 if(Convert.ToDouble(features["status_adjustment"])<0) sources.Add("历史记录降权");
+                if(Convert.ToDouble(features["intent"])>0) {
+                    if(Convert.ToDouble(features["decision"])>0) sources.Add("决策依据");
+                    else if(Convert.ToDouble(features["cause"])>0) sources.Add("原因说明");
+                    else if(Convert.ToDouble(features["temporal"])>0) sources.Add("时间匹配");
+                }
+                if(Convert.ToDouble(features["intent"])<0) sources.Add("时态或状态不匹配");
             }
             Label("MatchText").Text=String.Join("    ·    ",sources);
             var values=new List<string>();

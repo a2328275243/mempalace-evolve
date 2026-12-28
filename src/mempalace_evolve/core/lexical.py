@@ -14,6 +14,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from heapq import nsmallest
 
+from mempalace_evolve.core.intent import alignment, classify, facets, facet_score
+
 Record = Mapping[str, object]
 Ranking = Sequence[tuple[str, float]]
 
@@ -262,6 +264,8 @@ def rerank(
     total = sum(weights.values())
     historical = bool(_HISTORY.search(query))
     current = not historical and bool(_CURRENT.search(query))
+    intent = classify(query)
+    constraints = facets(query)
     latest = max(_timestamp(docs[k]) for k in candidates) if current else 0.0
     output = []
     for key, rank_score in candidates.items():
@@ -292,6 +296,16 @@ def rerank(
         recent = 0.0
         if latest > 0 and (stamp := _timestamp(row)) > 0:
             recent = math.exp(min(0.0, (stamp - latest) / (86400 * 30)))
+        # Boost answer-bearing evidence only inside a semantically plausible
+        # neighborhood. A generic "decision" in a different project must not win.
+        why, outcome, era = alignment(intent, body)
+        support = _clamp(1 - max(0, best_dense - cosine - 0.09) / 0.14)
+        if cosine < 0.3:
+            support *= min(1.0, coverage * 1.6)
+        if anchors:
+            support *= 0.35 + 0.65 * exact
+        facet = facet_score(constraints, body[:900])
+        role = support * min(0.40, why + outcome + era + facet)
         score = (
             0.52 * semantic
             + 0.17 * lexical
@@ -303,6 +317,7 @@ def rerank(
             + 0.04 * (importance - 0.5)
             + 0.06 * recent
             + status
+            + role
         )
         features = {
             "cosine": cosine,
@@ -318,6 +333,11 @@ def rerank(
             "importance": importance,
             "recency": recent,
             "status_adjustment": status,
+            "intent": role,
+            "constraint": facet,
+            "cause": why,
+            "decision": outcome,
+            "temporal": era,
         }
         output.append({"id": key, "score": score, "features": features})
     output.sort(key=lambda r: (-r["score"], r["id"]))

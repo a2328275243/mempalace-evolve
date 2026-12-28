@@ -151,6 +151,7 @@ class DesktopStore:
             "items": visible,
             "evidence": {i["id"]: evidence[i["id"]] for i in visible if i["id"] in evidence},
             "deep_active": any("logit" in info for info in evidence.values()),
+            "pair_count": max((info.get("pair_count", 0) for info in evidence.values()), default=0),
             "total": len(candidates),
             "count": len(items),
             "favorites": sum(i["favorite"] for i in items),
@@ -252,6 +253,14 @@ class DesktopStore:
         from mempalace_evolve import library
 
         op = request.get("op")
+        if op == "clear_vector_cache":
+            try:
+                removed = self.palace.advanced_query.index.clear_cache(strict=True)
+            except ValueError as exc:
+                raise DesktopError(str(exc)) from exc
+            return {
+                "message": f"已清理 {removed} 个磁盘向量，同时释放内存索引。下次语义检索会重新计算。"
+            }
         if op == "list":
             library.auto_evolve(self)
             result = self._list(request)

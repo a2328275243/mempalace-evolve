@@ -229,6 +229,10 @@ def restore_full(root: Path, path: str) -> dict:
             _probe(stage)
             _snapshot(root, safety)
             _swap(root, stage, Path(scratch) / "previous")
+            # Never transport derived vector data across a library restore.
+            from mempalace_evolve.core.vector_cache import VectorCache
+
+            VectorCache(root, enabled=True).clear()
     except (sqlite3.Error, OSError, zipfile.BadZipFile, ValueError, RuntimeError, KeyError) as e:
         if safety.is_file():
             raise DesktopError(f"恢复失败，恢复前备份位于 {safety}") from e

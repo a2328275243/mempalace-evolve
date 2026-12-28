@@ -1,19 +1,25 @@
 Unicode true
 RequestExecutionLevel user
 ManifestDPIAware true
-SetCompressor /SOLID zlib
+SetCompressor /SOLID lzma
+SetCompressorDictSize 8
 SetDatablockOptimize off
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "x64.nsh"
-!define PRODUCT "MemPalace Evolve"
-!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MemPalaceEvolve"
-Name "MemPalace Evolve ${VERSION}"
+!ifdef LITE
+  !define PRODUCT "MemPalace Evolve Lite"
+  !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MemPalaceEvolveLite"
+!else
+  !define PRODUCT "MemPalace Evolve"
+  !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MemPalaceEvolve"
+!endif
+Name "${PRODUCT} ${VERSION}"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\MemPalace Evolve"
+InstallDir "$LOCALAPPDATA\Programs\${PRODUCT}"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "MemPalace Evolve"
-VIAddVersionKey "FileDescription" "MemPalace Evolve Windows x64 Setup"
+VIAddVersionKey "ProductName" "${PRODUCT}"
+VIAddVersionKey "FileDescription" "${PRODUCT} Windows x64 Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright 2026 DreamSeed"
 !define MUI_ABORTWARNING
@@ -28,7 +34,7 @@ VIAddVersionKey "LegalCopyright" "Copyright 2026 DreamSeed"
 
 Function .onInit
   ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "MemPalace Evolve requires 64-bit Windows."
+    MessageBox MB_OK|MB_ICONSTOP "${PRODUCT} requires 64-bit Windows."
     Abort
   ${EndIf}
 FunctionEnd
@@ -43,7 +49,17 @@ Section "MemPalace"
   IfErrors install
     Goto done
   install:
+!ifndef LITE
   ; Retire only known distribution metadata. Keep user files and data.
+  !define V050INFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.5.0.dist-info"
+  Delete "${V050INFO}\entry_points.txt"
+  Delete "${V050INFO}\METADATA"
+  Delete "${V050INFO}\RECORD"
+  Delete "${V050INFO}\WHEEL"
+  Delete "${V050INFO}\licenses\LICENSE"
+  RMDir "${V050INFO}\licenses"
+  RMDir "${V050INFO}"
+  !undef V050INFO
   !define PREVINFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.4.0.dist-info"
   Delete "${PREVINFO}\entry_points.txt"
   Delete "${PREVINFO}\METADATA"
@@ -71,14 +87,15 @@ Section "MemPalace"
   RMDir "${OLDINFO}\licenses"
   RMDir "${OLDINFO}"
   !undef OLDINFO
+!endif
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\MemPalace Evolve"
+  CreateDirectory "$SMPROGRAMS\${PRODUCT}"
   SetOutPath "$INSTDIR"
-  CreateShortcut "$SMPROGRAMS\MemPalace Evolve\MemPalace Evolve.lnk" "$INSTDIR\MemPalace.exe"
-  CreateShortcut "$SMPROGRAMS\MemPalace Evolve\MemPalace CLI.lnk" "$INSTDIR\MemPalace-CLI.exe"
-  CreateShortcut "$SMPROGRAMS\MemPalace Evolve\Quick Start.lnk" "$INSTDIR\QuickStart.txt"
-  CreateShortcut "$DESKTOP\MemPalace Evolve.lnk" "$INSTDIR\MemPalace.exe"
-  WriteRegStr HKCU "${REGKEY}" "DisplayName" "MemPalace Evolve"
+  CreateShortcut "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk" "$INSTDIR\MemPalace.exe"
+  CreateShortcut "$SMPROGRAMS\${PRODUCT}\MemPalace CLI.lnk" "$INSTDIR\MemPalace-CLI.exe"
+  CreateShortcut "$SMPROGRAMS\${PRODUCT}\Quick Start.lnk" "$INSTDIR\QuickStart.txt"
+  CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\MemPalace.exe"
+  WriteRegStr HKCU "${REGKEY}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "DreamSeed"
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\MemPalace.exe"
@@ -90,11 +107,11 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  Delete "$DESKTOP\MemPalace Evolve.lnk"
-  Delete "$SMPROGRAMS\MemPalace Evolve\MemPalace Evolve.lnk"
-  Delete "$SMPROGRAMS\MemPalace Evolve\MemPalace CLI.lnk"
-  Delete "$SMPROGRAMS\MemPalace Evolve\Quick Start.lnk"
-  RMDir "$SMPROGRAMS\MemPalace Evolve"
+  Delete "$DESKTOP\${PRODUCT}.lnk"
+  Delete "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
+  Delete "$SMPROGRAMS\${PRODUCT}\MemPalace CLI.lnk"
+  Delete "$SMPROGRAMS\${PRODUCT}\Quick Start.lnk"
+  RMDir "$SMPROGRAMS\${PRODUCT}"
   !include "${REMOVE}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
