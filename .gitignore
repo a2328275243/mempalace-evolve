@@ -19,6 +19,16 @@ env/
 .uv_python/
 
 *.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+.codex-project/
+.mempalace_manifest.json
+temp_patch.txt
+.test_tmp/
+.codex/
+.claude/
+.cursor/
 *.db
 chroma.sqlite3
 palace/

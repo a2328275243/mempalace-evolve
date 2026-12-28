@@ -62,6 +62,20 @@ mempalace-mcp = "mempalace_evolve.adapters.mcp_server:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/mempalace_evolve"]
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/mempalace_evolve/**/*.py", "/src/mempalace_evolve/py.typed",
+    "/tests/**/*.py", "/tests/fixtures/recall_eval_cases.json",
+    "/tools/windows/*.cs", "/tools/windows/*.xaml", "/tools/windows/*.ico",
+    "/tools/windows/*.nsi", "/tools/windows/*.ps1", "/tools/windows/*.py",
+    "/tools/windows/README.md", "/tools/windows/QuickStart.txt", "/tools/windows/requirements.txt",
+    "/tools/verify_dist.py", "/examples/**/*.py", "/examples/**/*.md",
+    "/docs/**/*.md", "/docs/examples/*.py", "/docs/windows-*.png", "/docs/architecture.svg",
+    "/pyproject.toml", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md",
+    "/LICENSE", "/CONTRIBUTING.md", "/SECURITY.md", "/CODE_OF_CONDUCT.md",
+    "/pytest.ini", "/mkdocs.yml", "/benchmark.py",
+]
+
 [tool.ruff]
 target-version = "py310"
 line-length = 100

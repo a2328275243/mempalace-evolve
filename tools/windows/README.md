@@ -32,7 +32,7 @@ from the installer and portable archive.
 
 The `release` subdirectory contains the ZIP and installer. Extract both into
 independent directories before publishing. The installer accepts
-`/S /PORTABLE /D=C:\test-path` for extraction without creating registry entries
+`/S /PORTABLE /D=<absolute-test-directory>` for extraction without creating registry entries
 or shortcuts. Set `MEMPALACE_PATH` to an empty test directory before launching.
 Open the desktop app, save a note, search, edit and star it. Reopen the app
 to verify persistence. Check import and export in a separate directory.
