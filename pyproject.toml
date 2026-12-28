@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mempalace-evolve"
-version = "0.3.0"
+version = "0.4.0"
 description = "Self-evolving memory palace for AI agents — persistent memory with automatic learning, knowledge graph, and multi-agent support"
 readme = "README.md"
 license = "MIT"
@@ -33,6 +33,10 @@ dependencies = [
     "chromadb>=0.4.0",
     # Chroma's MiniLM backend calls Tokenizer.enable_truncation and enable_padding.
     "tokenizers>=0.13.2,<1",
+    "pypdf>=6.9,<8",
+    "tomlkit>=0.13,<1",
+    "defusedxml>=0.7.1",
+    "olefile>=0.47",
     "typing-extensions>=4.0; python_version < '3.11'",
 ]
 

@@ -10,10 +10,21 @@ Or programmatically:
 
 import secrets
 import threading
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Annotated, Any
 
 
-def create_app(palace_path: str | None = None, wing: str = "global", api_key: str | None = None):
+_standalone = ContextVar("standalone_rest", default=False)
+
+
+def create_app(
+    palace_path: str | None = None,
+    wing: str = "global",
+    api_key: str | None = None,
+    *,
+    shared: bool = False,
+):
     """Create a FastAPI app exposing MemPalace as REST endpoints.
 
     Args:
@@ -34,9 +45,25 @@ def create_app(palace_path: str | None = None, wing: str = "global", api_key: st
     from mempalace_evolve import __version__
     from mempalace_evolve.sdk import MemPalace
 
-    palace = MemPalace(palace_path, wing=wing)
+    use_service = shared or _standalone.get()
+    if use_service:
+        from mempalace_evolve.local_service import DesktopClient
+
+        palace = DesktopClient(palace_path, wing=wing)
+    else:
+        palace = MemPalace(palace_path, wing=wing)
     _write_lock = threading.Lock()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            if use_service:
+                palace.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="MemPalace Evolve API",
         version=__version__,
         description="Self-evolving memory palace for AI agents",
@@ -385,5 +412,10 @@ def serve(
             "Server requires uvicorn. Install with: pip install mempalace-evolve[api]"
         )
 
-    app = create_app(palace_path, wing=wing, api_key=api_key)
+    # Preserve the public factory call signature for applications wrapping create_app.
+    token = _standalone.set(True)
+    try:
+        app = create_app(palace_path, wing=wing, api_key=api_key)
+    finally:
+        _standalone.reset(token)
     uvicorn.run(app, host=host, port=port)

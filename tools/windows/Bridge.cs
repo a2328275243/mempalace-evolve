@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-// A single process owns the embedded database. No HTTP service or open port.
+// The desktop worker connects to the shared local database service over IPC.
 internal sealed class Bridge : IDisposable {
     private Process child;
     private StreamWriter input;

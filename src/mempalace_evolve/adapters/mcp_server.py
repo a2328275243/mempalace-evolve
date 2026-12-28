@@ -24,7 +24,9 @@ from pathlib import Path
 from typing import Any
 
 
-def create_mcp_server(palace_path: str | None = None, wing: str = "global"):
+def create_mcp_server(
+    palace_path: str | None = None, wing: str = "global", *, shared: bool = False
+):
     """Create a FastMCP server exposing MemPalace tools."""
     try:
         from fastmcp import FastMCP
@@ -36,10 +38,19 @@ def create_mcp_server(palace_path: str | None = None, wing: str = "global"):
     from mempalace_evolve.sdk import MemPalace
 
     if palace_path is None:
-        palace_path = os.environ.get("MEMPALACE_PATH", str(Path.home() / ".mempalace"))
+        palace_path = (
+            os.getenv("MEMPALACE_PATH")
+            or os.getenv("MEMPALACE_ROOT")
+            or str(Path.home() / ".mempalace")
+        )
     wing = os.environ.get("MEMPALACE_WING", wing)
 
-    palace = MemPalace(palace_path, wing=wing)
+    if shared:
+        from mempalace_evolve.local_service import DesktopClient
+
+        palace = DesktopClient(palace_path, wing=wing)
+    else:
+        palace = MemPalace(palace_path, wing=wing)
     _write_lock = threading.Lock()
     mcp = FastMCP("mempalace")
 
@@ -310,12 +321,7 @@ def create_mcp_server(palace_path: str | None = None, wing: str = "global"):
 
 def main():
     """Entry point for mempalace-mcp command."""
-    if os.name == "nt":
-        # On Windows, loading NumPy after FastMCP starts reading stdin can block
-        # the first memory tool call. Load Chroma's native dependencies first.
-        import chromadb  # noqa: F401
-
-    mcp = create_mcp_server()
+    mcp = create_mcp_server(shared=True)
     mcp.run()
 
 

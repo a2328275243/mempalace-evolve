@@ -2,6 +2,17 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.4.0] - 2026-12-28
+
+- Open a redesigned Windows dashboard with local activity, seven-day trends and category distribution.
+- Explore and edit graph relationships, drag nodes and jump to related notes.
+- Preview evolution suggestions, adjust importance, archive duplicates and undo eligible runs.
+- Import TXT, Markdown, PDF, DOCX and legacy DOC text with source metadata and deduplication.
+- Recover desktop edits from version history and restore notes from the recycle bin.
+- Create and verify full-library ZIP backups. Restore across all wings with a pre-restore safety copy.
+- Preview, test and manage per-user MCP configuration for five client targets.
+- Share one on-demand database owner between desktop, MCP and REST entry points.
+
 ## [0.3.0] - 2026-12-28
 
 - Open the Windows desktop library directly from MemPalace.exe. MemPalace-CLI.exe retains the terminal interface.
