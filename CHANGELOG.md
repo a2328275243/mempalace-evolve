@@ -2,6 +2,13 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.3.0] - 2026-12-28
+
+- Open the Windows desktop library directly from MemPalace.exe. MemPalace-CLI.exe retains the terminal interface.
+- Add, edit, favorite, copy and delete notes. Filter by category and switch between keyword and local semantic search.
+- Export or import JSON notes, copy MCP configuration and check the local runtime from the desktop.
+- Reuse the 0.2.0 data directory. Prevent SDK writes from overwriting an existing ID after a desktop edit.
+
 ## [0.2.0] - 2026-12-26
 
 - Download the Windows x64 installer or portable ZIP with Python and the MiniLM model included.

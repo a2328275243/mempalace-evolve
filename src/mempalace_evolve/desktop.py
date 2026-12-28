@@ -1,0 +1,317 @@
+"""Local, line-delimited JSON worker for the desktop client. No listening socket."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+from collections import Counter
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from mempalace_evolve.core.lifecycle import is_expired
+from mempalace_evolve.sdk import EPISODIC, _ROOM_TYPE_MAP, MemPalace
+
+
+class DesktopError(Exception):
+    """A validation or storage problem that can be shown directly to the user."""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _tags(value) -> list[str]:
+    # Older SDK versions allowed arbitrary scalar metadata under the tags key.
+    if isinstance(value, (str, int, float)):
+        value = [str(value)]
+    if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
+        raise DesktopError("标签格式不正确，请用逗号分隔标签。")
+    parts = (part.strip() for tag in value for part in tag.replace("，", ",").split(","))
+    return list(dict.fromkeys(part for part in parts if part))
+
+
+def _item(key: str, content: str, meta: dict) -> dict:
+    created = str(meta.get("filed_at") or meta.get("added_at") or "")
+    return {
+        "id": key,
+        "content": content,
+        "room": meta.get("room") or "general",
+        "tags": _tags(meta.get("tags") or ""),
+        "favorite": meta.get("favorite") is True,
+        "created": created,
+        "updated": str(meta.get("updated_at") or created),
+    }
+
+
+def _matches(item: dict, query: str) -> bool:
+    # Include the localized names shown by the desktop for legacy categories.
+    label = {"general": "常规", "playground": "交互记录"}.get(item["room"], "")
+    haystack = "\n".join((item["content"], item["room"], label, *item["tags"])).casefold()
+    return all(word in haystack for word in query.casefold().split())
+
+
+def _validate(content: str, room: str) -> None:
+    if not isinstance(content, str) or not content.strip():
+        raise DesktopError("请输入记忆内容。")
+    if len(content) > 100_000:
+        raise DesktopError("单条记忆不能超过 100000 个字符。")
+    if not isinstance(room, str) or not room.strip():
+        raise DesktopError("请输入分类名称。")
+
+
+def _prepare(content: str, room: str, wing: str, meta: dict) -> dict:
+    """Keep SDK fields, replacing only the identity and classification fields."""
+    now = _now()
+    meta.setdefault("filed_at", meta.get("added_at") or now)
+    meta.setdefault("last_accessed", now)
+    meta.setdefault("added_by", "desktop")
+    meta.setdefault("source_file", "desktop")
+    meta.setdefault("chunk_index", 0)
+    meta.setdefault("recall_count", 0)
+    meta.setdefault("cross_wing_hits", 0)
+    meta.setdefault("memory_type", _ROOM_TYPE_MAP.get(room, EPISODIC))
+    meta.update(
+        wing=wing,
+        room=room,
+        content_hash=hashlib.md5(content.encode()).hexdigest()[:12],
+    )
+    return meta
+
+
+def _json_path(request: dict) -> Path:
+    path = Path(request.get("path") or "")
+    if not path.is_absolute() or path.suffix.lower() != ".json":
+        raise DesktopError("请选择 JSON 文件。")
+    return path
+
+
+class DesktopStore:
+    """One worker owns a single local palace. Every read and mutation is wing-scoped."""
+
+    def __init__(self, palace: MemPalace):
+        self.palace = palace
+        self.wing = palace.wing
+
+    @property
+    def collection(self):
+        return self.palace._get_collection()
+
+    def _records(self, key: str | None = None):
+        data = self.collection.get(
+            ids=[key] if key else None,
+            where={"wing": self.wing},
+            include=["documents", "metadatas"],
+        )
+        for doc_id, text, meta in zip(data["ids"], data["documents"], data["metadatas"]):
+            if meta.get("wing") == self.wing and not is_expired(meta):
+                yield doc_id, text, meta
+
+    def _get(self, key: str):
+        if isinstance(key, str) and key:
+            record = next(self._records(key), None)
+            if record and record[0] == key:
+                return record
+        raise DesktopError("找不到这条记忆，可能已删除或过期。请刷新后重试。")
+
+    def _list(self, request: dict) -> dict:
+        query = request.get("q", "").strip()
+        room = request.get("room", "")
+        offset = max(0, int(request.get("offset", 0)))
+        limit = max(1, min(200, int(request.get("limit", 80))))
+        items = [_item(*record) for record in self._records()]
+        rooms = Counter(i["room"] for i in items)
+        candidates = [
+            i
+            for i in items
+            if (not room or i["room"] == room) and (not request.get("favorite") or i["favorite"])
+        ]
+        candidates.sort(key=lambda i: (i["updated"], i["id"]), reverse=True)
+        if query and candidates and request.get("mode") == "semantic":
+            # SDK recall also surfaces shared procedural memories. The library view
+            # must only rank eligible records in the current wing.
+            results = self.collection.query(
+                query_texts=[query],
+                where={"wing": self.wing},
+                n_results=len(items),
+                include=["distances"],
+            )
+            distances = dict(zip(results["ids"][0], results["distances"][0]))
+            candidates = [
+                i for i in candidates if distances.get(i["id"], 1) <= 0.8 or _matches(i, query)
+            ]
+            candidates.sort(key=lambda i: distances.get(i["id"], 1))
+        elif query:
+            candidates = [i for i in candidates if _matches(i, query)]
+        return {
+            "items": candidates[offset : offset + limit],
+            "total": len(candidates),
+            "count": len(items),
+            "favorites": sum(i["favorite"] for i in items),
+            "rooms": [{"name": name, "count": rooms[name]} for name in sorted(rooms)],
+            "path": str(self.palace.path),
+            "wing": self.wing,
+        }
+
+    def _save(self, request: dict) -> dict:
+        key = request.get("id")
+        text = request.get("content")
+        room = request.get("room", "general")
+        _validate(text, room)
+        room = room.strip()
+        meta = self._get(key)[2] if key else {}
+        if any(
+            doc_id != key and content == text and old.get("room") == room
+            for doc_id, content, old in self._records()
+        ):
+            raise DesktopError("此分类已有相同内容的记忆。")
+        if "favorite" in request and not isinstance(request["favorite"], bool):
+            raise DesktopError("收藏状态无效。")
+        if "tags" in request:
+            meta["tags"] = ",".join(_tags(request["tags"]))
+        if "favorite" in request:
+            meta["favorite"] = request["favorite"]
+        if meta.get("room") != room:
+            meta["memory_type"] = _ROOM_TYPE_MAP.get(room, EPISODIC)
+        _prepare(text, room, self.wing, meta)
+        meta["updated_at"] = _now()
+        if key:
+            self.collection.update(ids=[key], documents=[text], metadatas=[meta])
+        else:
+            # Stable IDs allow edits followed by re-adding the original text.
+            key = f"drawer_desktop_{uuid4().hex}"
+            self.collection.add(ids=[key], documents=[text], metadatas=[meta])
+        return {"item": _item(*self._get(key))}
+
+    def _export(self, path: Path) -> dict:
+        data = self.palace.export()
+        data["memories"] = [m for m in data["memories"] if not is_expired(m["metadata"])]
+        data["count"] = len(data["memories"])
+        # Replace the selected file only after serialization succeeds.
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+            temporary = Path(temp.name)
+        try:
+            temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"count": data["count"]}
+
+    def _import(self, path: Path) -> dict:
+        try:
+            records = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise DesktopError("文件内容无效，请选择 UTF-8 编码的 JSON 备份。") from exc
+        if isinstance(records, dict):
+            records = records.get("memories")
+        if not isinstance(records, list):
+            raise DesktopError("没有找到记忆列表，请选择 MemPalace 导出的 JSON 文件。")
+        seen = {(meta.get("room"), text) for _, text, meta in self._records()}
+        pending = []
+        for record in records:
+            if not isinstance(record, dict) or not isinstance(record.get("metadata", {}), dict):
+                raise DesktopError("备份包含无效记录，未导入任何内容。")
+            meta = dict(record.get("metadata", {}))
+            text = record.get("content")
+            room = record.get("room", meta.get("room", "general"))
+            _validate(text, room)
+            room = room.strip()
+            if is_expired(meta) or (room, text) in seen:
+                continue
+            seen.add((room, text))
+            meta["tags"] = ",".join(_tags(record.get("tags", meta.get("tags", ""))))
+            meta["favorite"] = record.get("favorite", meta.get("favorite")) is True
+            meta.setdefault("source_file", record.get("source_file") or "desktop")
+            if not all(isinstance(v, (str, bool, int, float)) for v in meta.values()):
+                raise DesktopError("备份中的元数据格式无效，未导入任何内容。")
+            pending.append((text, _prepare(text, room, self.wing, meta)))
+
+        # Validate the full input before starting a write. Re-importing after
+        # a storage failure skips any batches already completed.
+        for start in range(0, len(pending), 64):
+            batch = pending[start : start + 64]
+            self.collection.add(
+                ids=[f"drawer_desktop_{uuid4().hex}" for _ in batch],
+                documents=[text for text, _ in batch],
+                metadatas=[meta for _, meta in batch],
+            )
+        return {"count": len(pending), "skipped": len(records) - len(pending)}
+
+    def dispatch(self, request: dict) -> dict:
+        """Execute one request. Validation failures are handled by the pipe boundary."""
+        op = request.get("op")
+        if op == "list":
+            return self._list(request)
+        if op == "save":
+            return self._save(request)
+        if op in ("favorite", "delete"):
+            key, text, meta = self._get(request.get("id"))
+            if op == "delete":
+                if not self.palace.forget(key):
+                    raise DesktopError("无法删除这条记忆，请刷新后重试。")
+                return {}
+            if not isinstance(request.get("favorite"), bool):
+                raise DesktopError("收藏状态无效。")
+            meta["favorite"] = request["favorite"]
+            self.collection.update(ids=[key], metadatas=[{"favorite": meta["favorite"]}])
+            return {"item": _item(key, text, meta)}
+        if op == "export":
+            return self._export(_json_path(request))
+        if op == "import":
+            return self._import(_json_path(request))
+        if op == "health":
+            from mempalace_evolve.doctor import run_doctor
+
+            with redirect_stdout(io.StringIO()):
+                if not run_doctor():
+                    raise DesktopError("自检未通过。请检查模型、运行库和存储目录。")
+            return {"message": "本机环境、记忆读写和知识图谱检查全部通过。"}
+        raise DesktopError("无法识别的操作。")
+
+
+def main() -> None:
+    """Read one UTF-8 JSON object per line and return exactly one response per request."""
+    output = sys.stdout
+    sys.stdin.reconfigure(encoding="utf-8-sig")
+    output.reconfigure(encoding="utf-8")
+    palace = None
+    with redirect_stdout(sys.stderr):
+        try:
+            for line in sys.stdin:
+                try:
+                    request = json.loads(line)
+                    if not isinstance(request, dict):
+                        raise DesktopError("请求格式不正确。")
+                    if request.get("op") == "quit":
+                        print('{"ok":true}', file=output, flush=True)
+                        break
+                    if palace is None:
+                        path = os.getenv("MEMPALACE_PATH") or os.getenv("MEMPALACE_ROOT")
+                        wing = os.getenv("MEMPALACE_WING") or "global"
+                        palace = MemPalace(path, wing=wing, llm_enabled=False)
+                    result = DesktopStore(palace).dispatch(request)
+                    response = {"ok": True, **result}
+                except DesktopError as exc:
+                    response = {"ok": False, "error": str(exc)}
+                except json.JSONDecodeError:
+                    response = {"ok": False, "error": "请求格式不正确。"}
+                except OSError:
+                    response = {"ok": False, "error": "无法读写文件，请检查文件位置和权限。"}
+                except Exception:
+                    response = {"ok": False, "error": "操作失败，请检查数据目录或运行本机自检。"}
+                print(json.dumps(response, ensure_ascii=False), file=output, flush=True)
+        finally:
+            if palace is not None:
+                from mempalace_evolve.core.chroma_helper import close_client
+
+                palace.close()
+                close_client(str(palace.path / "palace"))
+
+
+if __name__ == "__main__":
+    main()

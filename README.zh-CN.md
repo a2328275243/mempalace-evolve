@@ -6,12 +6,18 @@
 
 **[下载最新版本](https://github.com/a2328275243/mempalace-evolve/releases/latest)**
 
+![Windows 版桌面记忆库，使用示例数据](docs/windows-library.png)
+
 Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `Portable.zip`
 后双击 `MemPalace.exe`。两个版本均内置 Python 和 MiniLM 模型，基础操作可以离线使用。
 
-1. 输入一句话，例如“订单数据保存在 PostgreSQL”，然后按回车。
-2. 输入 `/search PostgreSQL` 搜索，输入 `/help` 查看命令，输入 `/quit` 退出。
-3. 接入 AI 客户端时，在程序目录打开 PowerShell，运行 `.\MemPalace.exe mcp-config` 获取配置。
+1. 点击 **新建记忆**，输入内容，选好分类和标签，点击 **保存记忆**。
+2. 在顶部按关键词或语义搜索，在左侧按分类查看。点击星标将常用记忆加入 **我的收藏**。
+3. 在 **备份与导入** 中导出或导入 JSON 文件。备份只包含当前分组内有效的记忆，不含知识图谱。
+4. 在 **设置与帮助** 中打开数据目录、运行自检或复制 MCP 配置。使用其他客户端前请关闭桌面端。
+
+从 v0.2.0 升级时请关闭旧程序并先备份数据。免安装版请解压到新目录。
+若要继续使用旧版交互终端，请双击 `MemPalace-CLI.exe`。
 
 安装版与免安装版默认共用 `%LOCALAPPDATA%\MemPalace Evolve\Data`。
 卸载会保留记忆。请在关闭程序后备份该目录。更多说明见包内的 `QuickStart.txt`。
