@@ -36,6 +36,16 @@
 
 **[Download for Windows x64](https://github.com/a2328275243/mempalace-evolve/releases/latest)** · [简体中文](README.zh-CN.md)
 
+![Local Chinese retrieval with evidence and reranking, sample notes](docs/windows-search.png)
+
+Version 0.5.0 combines local Chinese BGE vectors with BM25. The default
+hybrid mode also weighs phrases, model numbers and lifecycle status.
+Deep mode uses a multilingual cross-encoder on the first 12 candidates.
+Both Windows bundles include the models. The first Chinese query builds
+an in-memory index without modifying existing Chroma embeddings.
+
+[Retrieval evaluation and reproduction](benchmarks/README.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
+
 ![Windows desktop dashboard with sample data](docs/windows-dashboard.png)
 
 Choose **Setup.exe** for a per-user installation, or extract the full
@@ -44,7 +54,7 @@ model. Click **新建记忆** to write a note, choose a category, and select **�
 The desktop interface is in Chinese. Drop documents into the library, explore
 graph relationships, review evolution proposals and restore edits or deleted
 notes. **备份与恢复** offers full ZIP snapshots and JSON note transfers.
-The two packages share `%LOCALAPPDATA%\MemPalace Evolve\Data` with v0.2 and v0.3.
+The two packages share `%LOCALAPPDATA%\MemPalace Evolve\Data` with previous Windows versions.
 Uninstalling preserves your notes.
 
 Use **AI 客户端** to preview and confirm local MCP configuration. Desktop, MCP

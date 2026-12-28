@@ -101,8 +101,9 @@ def create_mcp_server(
         room: str | None = None,
         threshold: float = 0.8,
         hybrid: bool = True,
+        mode: str | None = None,
     ) -> str:
-        """Search past memories by semantic similarity.
+        """Search past memories with local semantic, BM25 and reranked retrieval.
 
         Use this to check what you already know before asking the user,
         or to retrieve context from previous sessions.
@@ -111,8 +112,11 @@ def create_mcp_server(
             query: Natural language search query
             limit: Max results (default 5)
             room: Optional filter by category
+            mode: hybrid (default), semantic, bm25, fusion without reranking or deep (top 12 pairs)
         """
-        results = palace.recall(query, limit=limit, room=room, threshold=threshold, hybrid=hybrid)
+        results = palace.recall(
+            query, limit=limit, room=room, threshold=threshold, hybrid=hybrid, mode=mode
+        )
         if not results:
             return json.dumps({"results": [], "message": "No relevant memories found"})
         return json.dumps({"results": results, "count": len(results)}, ensure_ascii=False)

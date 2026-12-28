@@ -441,25 +441,15 @@ class MemPalace:
         room: str | None = None,
         threshold: float = 0.8,
         hybrid: bool = True,
+        mode: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Search memories: current wing + global procedural (experiences).
+        """Rank this wing and shared procedural memories, with evidence.
 
-        Strategy:
-        1. Check working memory cache (same topic → skip search)
-        2. Search current wing (all memory types)
-        3. ALWAYS search global procedural memories (experiences/patterns)
-        4. Merge, deduplicate, track cross-wing hits for smart promotion
-        5. Optionally expand via knowledge graph
-
-        Args:
-            query: Natural language query.
-            limit: Max results to return.
-            room: Optional room filter.
-            threshold: Max distance (0-1, lower = more similar).
-            hybrid: If True, expand via KG relationships.
-
-        Returns:
-            List of matching memories with content and metadata.
+        mode selects semantic, bm25, fusion (RRF), hybrid (RRF + rerank),
+        or deep (hybrid plus a cross-encoder on the first 12 candidates).
+        By default hybrid=True selects hybrid and enables graph expansion.
+        hybrid=False defaults to semantic only. threshold limits vector distance;
+        strict thresholds below 0.7 also gate lexical rescues in mixed modes.
         """
         from mempalace_evolve.exceptions import ValidationError
 
@@ -474,93 +464,30 @@ class MemPalace:
         if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
             raise ValidationError("Recall threshold must be between 0 and 1")
 
-        # Re-query even for identical text: another client can change the data or TTL.
-        collection = self._get_collection()
-        if collection is None:
-            return []
-
-        output = []
-        seen_ids = set()
-
-        # --- Search 1: Current wing (all types) ---
-        where_wing = {"wing": self._wing}
-        if room:
-            where_wing = {"$and": [{"wing": self._wing}, {"room": room}]}
-
-        try:
-            results = collection.query(
-                query_texts=[query],
-                n_results=limit * 2,
-                where=where_wing,
-            )
-            if results and results.get("documents"):
-                docs = results["documents"][0]
-                metas = results["metadatas"][0] if results.get("metadatas") else [{}] * len(docs)
-                dists = results["distances"][0] if results.get("distances") else [0.0] * len(docs)
-                ids = results["ids"][0] if results.get("ids") else []
-                for doc, meta, dist, did in zip(docs, metas, dists, ids):
-                    if dist <= threshold and not is_expired(meta):
-                        output.append(self._make_recall_result(doc, meta, dist, did))
-                        seen_ids.add(did)
-        except Exception as e:
-            logger.warning("Wing recall failed: %s", e)
-
-        # --- Search 2: Global procedural memories (always, regardless of wing results) ---
-        try:
-            proc_where = {"memory_type": PROCEDURAL}
-            if room:
-                proc_where = {"$and": [proc_where, {"room": room}]}
-            proc_results = collection.query(
-                query_texts=[query],
-                n_results=limit,
-                where=proc_where,
-            )
-            if proc_results and proc_results.get("documents"):
-                p_docs = proc_results["documents"][0]
-                p_metas = (
-                    proc_results["metadatas"][0]
-                    if proc_results.get("metadatas")
-                    else [{}] * len(p_docs)
-                )
-                p_dists = (
-                    proc_results["distances"][0]
-                    if proc_results.get("distances")
-                    else [0.0] * len(p_docs)
-                )
-                p_ids = proc_results["ids"][0] if proc_results.get("ids") else []
-                for doc, meta, dist, did in zip(p_docs, p_metas, p_dists, p_ids):
-                    if dist <= threshold and did not in seen_ids and not is_expired(meta):
-                        # Track cross-wing hit for smart promotion
-                        if meta.get("wing") != self._wing:
-                            self._track_cross_wing_hit(collection, did, meta)
-                        output.append(
-                            self._make_recall_result(
-                                doc, meta, dist, did, source="procedural_global"
-                            )
-                        )
-                        seen_ids.add(did)
-        except Exception as _e:
-            logger.debug("Procedural search failed: %s", _e)
-
-        # --- Feedback loop: touch recalled memories ---
+        mode = mode if mode is not None else ("hybrid" if hybrid else "semantic")
+        output = self.advanced_query.rank(
+            query,
+            mode=mode,
+            limit=limit,
+            room=room,
+            threshold=threshold,
+            shared=True,
+            expand_kg=hybrid and mode in ("hybrid", "deep"),
+        )
         if output:
-            recalled_ids = list(seen_ids)[:limit]
+            from mempalace_evolve.core.lifecycle import touch_drawers
+
+            collection = self._get_collection()
+            for hit in output:
+                if hit.get("source") == "procedural_global":
+                    self._track_cross_wing_hit(collection, hit["drawer_id"], hit["metadata"])
             try:
-                from mempalace_evolve.core.lifecycle import touch_drawers
-
-                touch_drawers(collection, recalled_ids)
-            except Exception as _e:
-                logger.debug("Touch-drawers failed", exc_info=_e)
-
-        # --- Hybrid: expand via knowledge graph ---
-        if hybrid and output:
-            kg_extra = self._kg_expand(output, seen_ids, limit, room=room)
-            output.extend(kg_extra)
-
-        # --- Sort by composite score (recency + relevance + importance) ---
-        output.sort(key=lambda x: x.get("_score", 0), reverse=True)
-
-        return output[:limit]  # Return top-scored results up to limit
+                touch_drawers(
+                    collection, [hit["drawer_id"] for hit in output if hit.get("drawer_id")]
+                )
+            except Exception as exc:
+                logger.debug("Memory feedback failed (%s)", type(exc).__name__)
+        return output
 
     def _track_cross_wing_hit(self, collection, drawer_id: str, meta: dict):
         """Track when a memory is recalled from a different wing.
@@ -1024,6 +951,7 @@ class MemPalace:
         room: str | None = None,
         threshold: float = 0.8,
         hybrid: bool = True,
+        mode: str | None = None,
     ):
         """Stream recall results as a generator.
 
@@ -1040,7 +968,9 @@ class MemPalace:
         Yields:
             Dict with content, metadata, distance, _score, source.
         """
-        results = self.recall(query, limit=limit, room=room, threshold=threshold, hybrid=hybrid)
+        results = self.recall(
+            query, limit=limit, room=room, threshold=threshold, hybrid=hybrid, mode=mode
+        )
         total = len(results)
         for i, item in enumerate(results):
             if i > 0:
@@ -1556,6 +1486,8 @@ class MemPalace:
             found = collection.get(ids=requested, where={"wing": self._wing}, include=[])["ids"]
             if found:
                 collection.delete(ids=found)
+                if self._advanced_query is not None:
+                    self._advanced_query.index.invalidate(found)
             return BatchForgetResult(
                 requested=len(requested), deleted=len(found), not_found=len(requested) - len(found)
             )
@@ -1816,7 +1748,7 @@ class MemPalace:
 
         Args:
             query: Natural language query. If None, performs pure metadata filter.
-            mode: ``"hybrid"`` (default, semantic + metadata) or ``"semantic"`` or ``"metadata"``.
+            mode: hybrid (default), deep, semantic, bm25, fusion or metadata.
             limit: Max results.
             room: Filter by room.
             threshold: Max distance (0-1, lower = more similar).
@@ -1830,32 +1762,18 @@ class MemPalace:
         Returns:
             List of matching memories.
         """
-        if mode == "hybrid" and query:
-            return self.advanced_query.hybrid_search(
-                query=query,
-                limit=limit,
-                room=room,
-                threshold=threshold,
-                memory_types=memory_types,
-                tags=tags,
-                time_from=time_from,
-                time_to=time_to,
-                metadata_filter=metadata_filter,
-                expand_kg=expand_kg,
-            )
-        if mode == "semantic" and query:
-            return self.fuzzy_search(
-                query, limit=limit, room=room, threshold=threshold, metadata_filter=metadata_filter
-            )
-        # Fallback: metadata-only filter
-        return self.advanced_query.filter_by_metadata(
+        return self.advanced_query.search(
+            query,
             limit=limit,
+            mode=mode,
             room=room,
+            threshold=threshold,
             memory_types=memory_types,
             tags=tags,
             time_from=time_from,
             time_to=time_to,
             metadata_filter=metadata_filter,
+            expand_kg=expand_kg,
         )
 
     def hybrid_search(

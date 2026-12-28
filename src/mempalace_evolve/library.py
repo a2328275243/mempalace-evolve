@@ -149,6 +149,7 @@ def _revert(store, key, version):
         meta["expire_at"] = None
     with editing(store, key, old["body"], meta, "恢复版本前"):
         store.collection.update(ids=[key], documents=[old["body"]], metadatas=[meta])
+    store.palace.advanced_query.index.invalidate([key])
     record_activity(store, "恢复历史版本", f"版本 {version}")
     return {"message": "已恢复该版本，原内容已保存在历史记录中。", "id": key}
 

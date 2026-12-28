@@ -81,6 +81,25 @@ def main():
     model_dir = kit / "models/all-MiniLM-L6-v2"
     with tarfile.open(args.model) as model:
         model.extractall(model_dir, filter="data")
+    zh_dir = stage / "zh-model"
+    subprocess.run(
+        [sys.executable, ROOT / "tools/fetch_zh.py", "--output", zh_dir, "--verify-only"],
+        check=True,
+    )
+    bundle_zh = kit / "models/bge-small-zh-v1.5"
+    bundle_zh.mkdir(parents=True, exist_ok=True)
+    for file in ("model_quantized.onnx", "tokenizer.json", "LICENSE.txt", "SOURCES.txt"):
+        shutil.copyfile(zh_dir / file, bundle_zh / file)
+    ce_dir = stage / "ce-model"
+    subprocess.run(
+        [sys.executable, ROOT / "tools/fetch_reranker.py", "--output", ce_dir, "--verify-only"],
+        check=True,
+    )
+    bundle_ce = kit / "models/mmarco"
+    bundle_ce.mkdir(parents=True, exist_ok=True)
+    ce_files = {"model_quint8_avx2.onnx", "tokenizer.json", "LICENSE.txt", "SOURCES.txt"}
+    for file in ce_files:
+        shutil.copyfile(ce_dir / file, bundle_ce / file)
     shutil.copyfile(ROOT / "LICENSE", kit / "LICENSE.txt")
     shutil.copyfile(stage / "nsis-3.13/COPYING", kit / "NSIS-LICENSE.txt")
     shutil.copyfile(
@@ -101,7 +120,11 @@ def main():
         "MiniLM model and tokenizer, distributed unchanged from Chroma's ONNX archive.\n"
         "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2\n"
         "https://github.com/chroma-core/onnx-embedding\n"
-        "See Apache-2.0.txt. Original third-party notices are retained under "
+        "See Apache-2.0.txt.\n"
+        "BGE-small-zh-v1.5 (BAAI), MIT, quantized ONNX conversion by Xenova. "
+        "See models/bge-small-zh-v1.5/LICENSE.txt and SOURCES.txt.\n"
+        "mMARCO mMiniLMv2-L12-H384-v1, Apache-2.0. See models/mmarco/LICENSE.txt and SOURCES.txt.\n"
+        "Original third-party notices are retained under "
         "runtime/Lib/site-packages, including onnxruntime/ThirdPartyNotices.txt.\n\n"
         "Bundled Python packages and corresponding upstream source downloads:\n"
         + "\n".join(sources)
@@ -146,6 +169,12 @@ def main():
         and (
             p.is_relative_to(runtime)
             or p.is_relative_to(model_dir)
+            or (p.parent == bundle_ce and p.name in ce_files)
+            or (
+                p.parent == bundle_zh
+                and p.name
+                in {"model_quantized.onnx", "tokenizer.json", "LICENSE.txt", "SOURCES.txt"}
+            )
             or (p.parent == kit and p.name in root_files)
         )
         and not p.is_relative_to(site / "bin")
