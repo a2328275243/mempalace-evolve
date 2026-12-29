@@ -38,13 +38,14 @@
 
 ![Local Chinese retrieval with evidence and reranking, sample notes](docs/windows-search.png)
 
-Version 0.5.0 combines local Chinese BGE vectors with BM25. The default
-hybrid mode also weighs phrases, model numbers and lifecycle status.
-Deep mode uses a multilingual cross-encoder on the first 12 candidates.
-Both Windows bundles include the models. The first Chinese query builds
-an in-memory index without modifying existing Chroma embeddings.
+Version 0.5.1 adds Chinese query intent and distinguishes reasons, proposed
+changes and decisions. Both Windows editions include offline BGE, MiniLM and
+BM25. Full adds adaptive deep reranking of up to 12 candidates. Lite skips
+the cross-encoder for a smaller download. The default is hybrid search.
+Chinese document vectors are cached locally across restarts. You can clear
+the cache in Settings without deleting notes.
 
-[Retrieval evaluation and reproduction](benchmarks/README.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
+[Paired retrieval evaluation](benchmarks/OPTIMIZATIONS.md) · [Local cache](docs/vector-cache.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
 
 ![Windows desktop dashboard with sample data](docs/windows-dashboard.png)
 

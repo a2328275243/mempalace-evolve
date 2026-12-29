@@ -244,9 +244,10 @@ def generate_daily_summary(drawers, wing=None):
     return summary
 
 
-def merge_similar_drawers(collection, duplicates, dry_run=True):
+def merge_similar_drawers(collection, duplicates, dry_run=True, *, kg=None, invalidate=None):
     """合并相似记忆"""
     merged = []
+    changed = set()
 
     for dup in duplicates:
         if dry_run:
@@ -299,12 +300,15 @@ def merge_similar_drawers(collection, duplicates, dry_run=True):
                     documents=[merged_content],
                     metadatas=[merged_meta],
                 )
+                changed.add(newer_id)
 
                 # 删除旧记录
                 collection.delete(ids=[older_id])
+                changed.add(older_id)
 
                 # 更新知识图谱中的边指向
-                kg = KnowledgeGraph()
+                if kg is None:
+                    kg = KnowledgeGraph()
                 conn = kg._conn()
                 conn.execute(
                     "UPDATE triples SET source_closet=? WHERE source_closet=?",
@@ -331,10 +335,13 @@ def merge_similar_drawers(collection, duplicates, dry_run=True):
                     }
                 )
 
+    # Include committed writes even if a later graph update failed.
+    if changed and invalidate is not None:
+        invalidate(changed)
     return merged
 
 
-def update_knowledge_graph(drawers, kg: KnowledgeGraph):
+def update_knowledge_graph(drawers, kg: KnowledgeGraph, *, dry_run=False):
     """从今日记忆更新知识图谱"""
     updated = []
 
@@ -351,23 +358,25 @@ def update_knowledge_graph(drawers, kg: KnowledgeGraph):
                 obj = parts[1].strip().split()[0] if parts[1].strip() else None
 
                 if subject and obj:
-                    kg.add_triple(
-                        subject=subject,
-                        predicate="uses",
-                        obj=obj,
-                        valid_from=meta.get("filed_at"),
-                        source_closet=d.get("id"),
-                    )
+                    if not dry_run:
+                        kg.add_triple(
+                            subject=subject,
+                            predicate="uses",
+                            obj=obj,
+                            valid_from=meta.get("filed_at"),
+                            source_closet=d.get("id"),
+                        )
                     updated.append(f"{subject} uses {obj}")
 
     return updated
 
 
-def consolidate_daily(wing=None, dry_run=False, palace_path=None, collection=None):
+def consolidate_daily(
+    wing=None, dry_run=False, palace_path=None, collection=None, *, kg=None, invalidate=None
+):
     """执行每日整合"""
-    config = get_config()
     if collection is None:
-        resolved_path = palace_path or config.resolve_palace_path(wing)
+        resolved_path = palace_path or get_config().resolve_palace_path(wing)
         collection = get_collection(str(resolved_path))
     if collection is None:
         return {
@@ -375,7 +384,8 @@ def consolidate_daily(wing=None, dry_run=False, palace_path=None, collection=Non
             "message": "memory collection is unavailable",
             "wing": wing or "global",
         }
-    kg = KnowledgeGraph()
+    if kg is None:
+        kg = KnowledgeGraph()
 
     # 1. 获取今天的 drawers
     today_drawers = get_today_drawers(collection, wing)
@@ -393,10 +403,10 @@ def consolidate_daily(wing=None, dry_run=False, palace_path=None, collection=Non
     summary = generate_daily_summary(today_drawers, wing)
 
     # 5. 合并相似记忆
-    merged = merge_similar_drawers(collection, duplicates, dry_run)
+    merged = merge_similar_drawers(collection, duplicates, dry_run, kg=kg, invalidate=invalidate)
 
     # 6. 更新知识图谱
-    kg_updates = update_knowledge_graph(today_drawers, kg)
+    kg_updates = update_knowledge_graph(today_drawers, kg, dry_run=dry_run)
 
     # 7. 生成报告
     report = {

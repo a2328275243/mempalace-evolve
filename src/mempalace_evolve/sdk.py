@@ -311,6 +311,7 @@ class MemPalace:
                 existing_content = dedup_result["matched_content"]
                 merged_content = merge_similar_content(existing_content, content)
                 collection.update(ids=[dedup_result["matched_id"]], documents=[merged_content])
+                self.advanced_query.index.invalidate([dedup_result["matched_id"]])
                 logger.info("Merged duplicate memory into %s", dedup_result["matched_id"])
                 # Update metadata recall_count, etc.
                 return dedup_result["matched_id"]
@@ -446,7 +447,7 @@ class MemPalace:
         """Rank this wing and shared procedural memories, with evidence.
 
         mode selects semantic, bm25, fusion (RRF), hybrid (RRF + rerank),
-        or deep (hybrid plus a cross-encoder on the first 12 candidates).
+        or deep (hybrid plus a cross-encoder on up to 12 candidates).
         By default hybrid=True selects hybrid and enables graph expansion.
         hybrid=False defaults to semantic only. threshold limits vector distance;
         strict thresholds below 0.7 also gate lexical rescues in mixed modes.
@@ -1023,7 +1024,13 @@ class MemPalace:
                 if today:
                     dupes = identify_duplicates(today)
                     if dupes:
-                        merged = merge_similar_drawers(collection, dupes, dry_run=False)
+                        merged = merge_similar_drawers(
+                            collection,
+                            dupes,
+                            dry_run=False,
+                            kg=self._get_kg(),
+                            invalidate=self.advanced_query.index.invalidate,
+                        )
                         report["merged"] = merged
         except Exception as e:
             logger.debug("Consolidation skipped: %s", e)
@@ -1062,6 +1069,9 @@ class MemPalace:
                     promote_score=promote_score,
                     stale_days=stale_days,
                     protected_rooms=protected_rooms,
+                    wing=self._wing,
+                    kg=self._get_kg(),
+                    invalidate=self.advanced_query.index.invalidate,
                 )
                 if opp.get("success"):
                     report["opportunistic"] = opp["results"]
@@ -1095,6 +1105,8 @@ class MemPalace:
         if not ids:
             return {"purged": 0, "purged_ids": []}
         result = _pe(collection, ids)
+        if result.get("purged"):
+            self.advanced_query.index.invalidate(ids)
         result["purged_ids"] = ids
         return result
 
@@ -1106,6 +1118,11 @@ class MemPalace:
         if not collection:
             return {"candidates": 0, "compressed": 0}
         candidates = find_compress_candidates(collection, compress_after_days=compress_after_days)
+        # A room name may be shared across wings. Never combine their contents.
+        candidates = {
+            room: [item for item in entries if item[2].get("wing") == self._wing]
+            for room, entries in candidates.items()
+        }
         if not candidates:
             return {"candidates": 0, "compressed": 0}
         import chromadb
@@ -1120,13 +1137,23 @@ class MemPalace:
         result = compress_candidates(
             collection, candidates, archive_col, max_summary_chars=max_chars
         )
+        if result.get("drawers_archived"):
+            self.advanced_query.index.invalidate(
+                item[0] for entries in candidates.values() if len(entries) >= 2 for item in entries
+            )
         return result
 
     def consolidate(self, dry_run: bool = False) -> dict:
         """Run daily consolidation: deduplicate and merge similar memories."""
         from mempalace_evolve.core.consolidation import consolidate_daily
 
-        return consolidate_daily(wing=self._wing, dry_run=dry_run)
+        return consolidate_daily(
+            wing=self._wing,
+            dry_run=dry_run,
+            collection=self._get_collection(),
+            kg=self._get_kg(),
+            invalidate=self.advanced_query.index.invalidate,
+        )
 
     # ——— stats / introspection ———————————————————————————————————————
 
@@ -1486,8 +1513,7 @@ class MemPalace:
             found = collection.get(ids=requested, where={"wing": self._wing}, include=[])["ids"]
             if found:
                 collection.delete(ids=found)
-                if self._advanced_query is not None:
-                    self._advanced_query.index.invalidate(found)
+                self.advanced_query.index.invalidate(found)
             return BatchForgetResult(
                 requested=len(requested), deleted=len(found), not_found=len(requested) - len(found)
             )

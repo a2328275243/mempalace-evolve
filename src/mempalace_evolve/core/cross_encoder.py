@@ -5,9 +5,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
+import stat
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 REPO = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
 REVISION = "1427fd652930e4ba29e8149678df786c240d8825"
@@ -17,6 +21,61 @@ DIGESTS = {
 }
 _LOCK = threading.Lock()
 _LOG = logging.getLogger("mempalace.cross_encoder")
+_LAUNCHER: ContextVar[str | None] = ContextVar("mempalace_launcher", default=None)
+
+
+@contextmanager
+def launcher_scope(launcher: str | None):
+    """Select the requesting bundle for this IPC call, including streamed SDK work."""
+    token = _LAUNCHER.set(launcher)
+    try:
+        yield
+    finally:
+        _LAUNCHER.reset(token)
+
+
+def _launcher_path(value: str) -> PureWindowsPath:
+    # Reject UNC, device syntax, relative paths and alternate streams before any I/O.
+    if not isinstance(value, str) or not re.match(r"^[A-Za-z]:[\\/]", value):
+        raise ValueError("Invalid local launcher")
+    path = PureWindowsPath(value)
+    if path.name.lower() not in {"mempalace.exe", "mempalace-cli.exe"}:
+        raise ValueError("Unknown launcher")
+    for part in path.parts[1:]:
+        if (
+            part.endswith((" ", "."))
+            or re.search(r'[:<>*?"|\x00-\x1f]', part)
+            or re.fullmatch(
+                r"(?i)(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])\s*(?:\..*)?", part
+            )
+        ):
+            raise ValueError("Invalid local launcher")
+    return path
+
+
+def _bundle_dir(value: str) -> Path:
+    """Only use the bundled mMARCO files on local drives, never a reparse target."""
+    path = _launcher_path(value)
+    if os.name != "nt":
+        raise ValueError("Windows launcher required")
+    import ctypes
+
+    if ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3, 6):
+        raise ValueError("Local drive required")
+    launcher = Path(path)
+    models = launcher.parent / "models"
+    directory = models / "mmarco"
+    # Top-down lstat avoids following a junction in a parent component.
+    for entry in (
+        *reversed(launcher.parents),
+        launcher,
+        models,
+        directory,
+        *(directory / name for name in DIGESTS),
+    ):
+        if entry.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Model location contains a reparse point")
+    return directory
 
 
 def _read(directory: Path, name: str) -> bytes:
@@ -95,11 +154,15 @@ def get_reranker() -> CrossEncoder | None:
     """Use only the explicit local reranker directory, with verified file digests."""
     if os.getenv("MEMPALACE_EMBEDDING_BACKEND", "auto").strip().lower() == "hash":
         return None
-    configured = os.getenv("MEMPALACE_RERANKER_DIR", "").strip()
-    if not configured:
-        return None
+    launcher = _LAUNCHER.get()
     try:
-        directory = Path(configured).expanduser().resolve()
+        if launcher is not None:
+            directory = _bundle_dir(launcher)
+        else:
+            configured = os.getenv("MEMPALACE_RERANKER_DIR", "").strip()
+            if not configured:
+                return None
+            directory = Path(configured).expanduser().resolve()
         files = [(directory / name).stat() for name in DIGESTS]
     except (OSError, RuntimeError, ValueError):
         return None

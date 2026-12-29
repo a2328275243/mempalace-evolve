@@ -23,7 +23,7 @@ class AdvancedQuery:
     def __init__(self, palace):
         self._palace = palace
         self._collection = None
-        self.index = RetrievalIndex()
+        self.index = RetrievalIndex(palace.path)
 
     def _get_collection(self):
         if self._collection is None:

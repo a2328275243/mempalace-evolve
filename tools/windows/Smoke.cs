@@ -131,18 +131,23 @@ internal static class Smoke {
         await Invoke("HybridButton");
         await Until("hybrid reranking", () => Ready("NewButton") && Detail(First) &&
             Ready("MatchScores") && Control<TextBlock>("MatchScores").Text.Contains("重排分"));
-        await Invoke("DeepButton");
-        await Until("deep reranking or explicit offline fallback", () => Ready("NewButton") && Detail(First) &&
-            (Control<TextBlock>("MatchScores").Text.Contains("交叉编码") || Control<TextBlock>("SortLabel").Text.Contains("未启用深度模型")));
+        bool deep=Ready("DeepButton");
+        if (deep) {
+            await Invoke("DeepButton");
+            await Until("deep reranking or explicit offline fallback", () => Ready("NewButton") && Detail(First) &&
+                (Control<TextBlock>("MatchScores").Text.Contains("交叉编码") || Control<TextBlock>("SortLabel").Text.Contains("未启用深度模型")));
+        }
         await Invoke("SemanticButton");
         await Until("semantic search", () => Ready("NewButton") && Count(1) && Detail(First));
         if(Environment.GetEnvironmentVariable("MEMPALACE_EMBEDDING_BACKEND")!="hash") {
             Control<TextBox>("SearchBox").Text="订单存在哪一种数据库里";
             await Until("Chinese BGE retrieval", () => Ready("NewButton") && Detail(First) &&
                 Control<TextBlock>("MatchText").Text.Contains("中文 BGE"));
-            await Invoke("DeepButton");
-            await Until("Chinese cross-encoder evidence", () => Ready("NewButton") && Detail(First) &&
-                Control<TextBlock>("MatchScores").Text.Contains("交叉编码"));
+            if (deep) {
+                await Invoke("DeepButton");
+                await Until("Chinese cross-encoder evidence", () => Ready("NewButton") && Detail(First) &&
+                    Control<TextBlock>("MatchScores").Text.Contains("交叉编码"));
+            }
             Control<TextBox>("SearchBox").Text="PostgreSQL";
         }
         await Invoke("KeywordButton");
@@ -169,6 +174,7 @@ internal static class Smoke {
             Ready("FullBackupButton") && Ready("RestoreFullButton"));
         await Invoke("CloseOverlay");
         await Invoke("SettingsButton");
+        await Until("cache control present", () => Ready("ClearCacheButton"));
         await Invoke("HealthButton");
         await Until("health check passed", () => Ready("DialogFeedback") &&
             Control<TextBlock>("DialogFeedback").Text.Contains("全部通过"));

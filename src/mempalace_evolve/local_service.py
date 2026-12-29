@@ -140,7 +140,10 @@ class DesktopClient:
         raise DesktopError("启动本地记忆服务超时，请检查安装和数据目录。")
 
     def _call(self, payload):
-        data = _encode({"wing": self.wing, **payload})
+        # The launcher is a local process setting. Desktop, REST and MCP arguments
+        # stay nested, and cannot override the private transport field.
+        launcher = os.getenv("MEMPALACE_LAUNCHER") if _WINDOWS else None
+        data = _encode({**payload, "wing": self.wing, "_launcher": launcher})
         with self._lock:
             if self._connection is None:
                 self._connection = self._connect()
@@ -194,6 +197,12 @@ class _Owner:
             close_client(str(self.root / "palace"))
 
     def dispatch(self, req, clients):
+        from .core.cross_encoder import launcher_scope
+
+        with launcher_scope(req.get("_launcher")):
+            return self._dispatch(req, clients)
+
+    def _dispatch(self, req, clients):
         wing = req["wing"]
         if not isinstance(wing, str) or not wing.strip():
             raise DesktopError("无效的记忆分组。")

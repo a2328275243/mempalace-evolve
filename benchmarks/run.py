@@ -24,13 +24,12 @@ WORK = ROOT / "package" / "v0.5.0" / "evaluation"
 
 
 def sdk(baseline):
-    if baseline:
-        code = subprocess.check_output(["git", "archive", "--format=zip", BASE, "src"], cwd=ROOT)
-        with zipfile.ZipFile(io.BytesIO(code)) as z:
-            z.extractall(WORK / "baseline")
-        sys.path.insert(0, str(WORK / "baseline/src"))
-    else:
-        sys.path.insert(0, str(ROOT / "src"))
+    revision = BASE if baseline else "56119d5d900fcc381ce9c58d94b199e114fd90db"
+    target = WORK / revision
+    code = subprocess.check_output(["git", "archive", "--format=zip", revision, "src"], cwd=ROOT)
+    with zipfile.ZipFile(io.BytesIO(code)) as z:
+        z.extractall(target)
+    sys.path.insert(0, str(target / "src"))
     from mempalace_evolve import MemPalace, __version__
 
     assert __version__ == ("0.4.0" if baseline else "0.5.0")
