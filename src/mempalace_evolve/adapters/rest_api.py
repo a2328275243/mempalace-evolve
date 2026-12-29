@@ -97,6 +97,16 @@ def create_app(
         ttl: Annotated[int, Field(gt=0, strict=True)] | None = None
         tags: list[Tag] | None = None
 
+    class ReviseRequest(BaseModel):
+        memory_id: Text
+        expected_content: Text
+        content: Text
+
+    class ContextRequest(BaseModel):
+        query: Text
+        limit: int = Field(default=5, ge=1, le=100)
+        max_tokens: int = Field(default=2000, ge=1, le=100_000)
+
     class RecallRequest(BaseModel):
         query: Text
         limit: int = Field(default=5, ge=1, le=100)
@@ -188,6 +198,19 @@ def create_app(
                 tags=req.tags,
             )
         return {"drawer_id": drawer_id, "status": "stored"}
+
+    @app.post("/revise")
+    def revise(req: ReviseRequest):
+        with _write_lock:
+            updated = palace.revise(
+                req.memory_id, req.content, expected_content=req.expected_content
+            )
+        return {"updated": updated, "drawer_id": req.memory_id}
+
+    @app.post("/context_for")
+    def context_for(req: ContextRequest):
+        context = palace.context_for(req.query, limit=req.limit, max_tokens=req.max_tokens)
+        return {"context": context}
 
     @app.post("/recall")
     def recall(req: RecallRequest):

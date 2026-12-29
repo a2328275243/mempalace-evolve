@@ -112,7 +112,7 @@ def create_mcp_server(
             query: Natural language search query
             limit: Max results (default 5)
             room: Optional filter by category
-            mode: hybrid (default), semantic, bm25, fusion without reranking or deep (top 12 pairs)
+            mode: hybrid (default), semantic, bm25, fusion without reranking or deep (up to 12 pairs)
         """
         results = palace.recall(
             query, limit=limit, room=room, threshold=threshold, hybrid=hybrid, mode=mode
@@ -242,6 +242,27 @@ def create_mcp_server(
                 item["_stream_meta"] = r["_stream_meta"]
             output.append(item)
         return json.dumps({"results": output, "count": len(output)}, ensure_ascii=False)
+
+    @mcp.tool()
+    def revise(memory_id: str, expected_content: str, content: str) -> str:
+        """Correct a memory after the user confirms a change to a known fact.
+
+        Use the drawer_id and full original text from recall. If the record
+        changed, read it again before retrying. Use remember for independent
+        facts. Desktop version history preserves the previous content.
+        """
+        with _write_lock:
+            ok = palace.revise(memory_id, content, expected_content=expected_content)
+        return json.dumps({"updated": ok, "id": memory_id})
+
+    @mcp.tool()
+    def context_for(query: str, limit: int = 5, max_tokens: int = 2000) -> str:
+        """Get focused project context. Empty means no sufficiently supported notes.
+
+        For all candidates or IDs before a correction, use recall.
+        max_tokens is an approximate character budget.
+        """
+        return palace.context_for(query, limit=limit, max_tokens=max_tokens)
 
     @mcp.tool()
     def forget(memory_id: str) -> str:

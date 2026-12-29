@@ -21,7 +21,7 @@ from mempalace_evolve.sdk import MemPalace
 
 # Only methods used by the adapters are callable via the SDK proxy.
 _METHODS = frozenset(
-    "remember recall forget batch_remember batch_recall batch_forget recall_stream "
+    "remember recall revise context_for forget batch_remember batch_recall batch_forget recall_stream "
     "query_entity query_entity_v2 query_path add_fact get_due_for_review mark_reviewed "
     "snooze_memory score_memories top_memories find_similar purge_expired "
     "compress_old_memories consolidate count_memories list_rooms count_triples "
@@ -241,6 +241,7 @@ class _Owner:
         value = getattr(palace, method)(*req["args"], **req["kwargs"])
         if method in {
             "remember",
+            "revise",
             "batch_remember",
             "forget",
             "batch_forget",

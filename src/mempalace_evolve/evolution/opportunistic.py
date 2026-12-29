@@ -13,7 +13,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from mempalace_evolve.core.lifecycle import find_ttl_expired, purge_expired, _safe_float
+from mempalace_evolve.core.lifecycle import (
+    find_ttl_expired,
+    purge_expired,
+    _safe_float,
+    parse_saved_time,
+)
 
 logger = logging.getLogger("mempalace_evolve.evolve")
 
@@ -204,9 +209,7 @@ def evolve_stale_decisions(collection, dry_run: bool = True, stale_days: int = 1
         if not access_str:
             continue
         try:
-            accessed = datetime.fromisoformat(access_str)
-            if accessed.tzinfo is None:
-                accessed = accessed.replace(tzinfo=timezone.utc)
+            accessed = parse_saved_time(access_str)
             if accessed < cutoff:
                 stale.append((doc_id, decisions["documents"][i], meta))
         except (ValueError, TypeError):

@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import logging
 import math
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ from mempalace_evolve.models import (
 
 
 logger = logging.getLogger("mempalace_evolve")
+_REVISION_LOCK = threading.RLock()
 
 # Memory type constants
 SEMANTIC = "semantic"  # Facts, configs, decisions (project-scoped)
@@ -245,14 +247,17 @@ class MemPalace:
                             {"content_hash": content_hash},
                         ]
                     },
-                    include=["metadatas"],
-                    limit=1,
+                    include=["metadatas", "documents"],
                 )
-                if existing and existing.get("ids"):
-                    if not is_expired(existing["metadatas"][0]):
-                        logger.debug("Dedup hit: %s", existing["ids"][0])
-                        return existing["ids"][0]
-                    expired_id = existing["ids"][0]
+                for key, body, old_meta in zip(
+                    existing["ids"], existing["documents"], existing["metadatas"]
+                ):
+                    if body != content:
+                        continue
+                    if not is_expired(old_meta):
+                        logger.debug("Dedup hit: %s", key)
+                        return key
+                    expired_id = key
             except Exception as _e:
                 logger.debug("Dedup check failed: %s", _e)
 
@@ -310,15 +315,17 @@ class MemPalace:
 
                 existing_content = dedup_result["matched_content"]
                 merged_content = merge_similar_content(existing_content, content)
-                collection.update(ids=[dedup_result["matched_id"]], documents=[merged_content])
+                collection.update(
+                    ids=[dedup_result["matched_id"]],
+                    documents=[merged_content],
+                    metadatas=[
+                        {"content_hash": hashlib.md5(merged_content.encode()).hexdigest()[:12]}
+                    ],
+                )
                 self.advanced_query.index.invalidate([dedup_result["matched_id"]])
                 logger.info("Merged duplicate memory into %s", dedup_result["matched_id"])
                 # Update metadata recall_count, etc.
                 return dedup_result["matched_id"]
-
-        # --- Contradiction detection: check if new memory conflicts with existing ---
-        if mtype == SEMANTIC and room in ("decisions", "config", "architecture"):
-            self._handle_contradiction(collection, content, room, extra_meta)
 
         # The same source can supply many different memories. Keep provenance
         # in metadata, separate from the deterministic content-based ID.
@@ -341,6 +348,13 @@ class MemPalace:
         if not stored:
             raise StorageError("Could not store memory")
         drawer_id = _make_drawer_id(self._wing, room, source_key, chunk_index)
+        if (
+            mtype == SEMANTIC
+            and room in ("decisions", "config", "architecture", "preferences", "project")
+            and extra_meta.get("status", "active") == "active"
+            and not is_expired(extra_meta)
+        ):
+            self._handle_contradiction(collection, drawer_id, content, room)
         logger.debug("Stored memory %s in %s/%s", drawer_id, self._wing, room)
 
         return drawer_id
@@ -614,51 +628,80 @@ class MemPalace:
                 "status": status,
                 "is_superseded": status == "superseded",
                 "superseded_by": metadata.get("superseded_by", ""),
+                "superseded_by_id": metadata.get("superseded_by_id", ""),
                 "score": score,
             },
         }
 
-    def _handle_contradiction(self, collection, new_content: str, room: str, new_meta: dict):
-        """Detect and handle contradictions with existing memories.
+    def _handle_contradiction(self, collection, new_id: str, new_content: str, room: str):
+        """Only retire an older fact after its replacement has been stored."""
+        from mempalace_evolve.core.revisions import replaces
 
-        When a new semantic memory (decisions/config) is stored, check if
-        it contradicts an existing one in the same room. If so, mark the
-        old memory as superseded.
-
-        Uses lightweight heuristic: same room + high vector similarity +
-        different content = likely update/contradiction.
-        """
         try:
-            from mempalace_evolve.core.dedup import text_overlap_similarity
-
             where = {"$and": [{"wing": self._wing}, {"room": room}]}
-            existing = collection.query(
-                query_texts=[new_content],
-                n_results=3,
-                where=where,
-            )
-            if not existing or not existing.get("documents"):
+            result = collection.query(query_texts=[new_content], n_results=6, where=where)
+            if not result or not result.get("documents"):
                 return
-            docs = existing["documents"][0]
-            metas = existing["metadatas"][0]
-            dists = existing["distances"][0]
-            ids = existing["ids"][0]
-
-            for doc, meta, dist, did in zip(docs, metas, dists, ids):
-                # Same topic (< 0.5 distance) but not identical content
+            for key, text, meta in zip(
+                result["ids"][0], result["documents"][0], result["metadatas"][0]
+            ):
                 if (
-                    dist < 0.5
-                    and doc.strip() != new_content.strip()
-                    and text_overlap_similarity(new_content, doc, min_overlap_ratio=0.6) >= 0.5
+                    key == new_id
+                    or not meta
+                    or meta.get("wing") != self._wing
+                    or meta.get("room") != room
+                    or meta.get("status") == "superseded"
+                    or is_expired(meta)
+                    or not replaces(text, new_content)
                 ):
-                    # Mark old memory as superseded
-                    meta["status"] = "superseded"
-                    meta["superseded_by"] = new_content[:100]
-                    meta["superseded_at"] = datetime.now(timezone.utc).isoformat()
-                    collection.update(ids=[did], metadatas=[meta])
-                    logger.debug("Marked memory %s as superseded", did[:20])
-        except Exception as _e:
-            logger.debug("Contradiction detection skipped: %s", _e)
+                    continue
+                collection.update(
+                    ids=[key],
+                    metadatas=[
+                        {
+                            "status": "superseded",
+                            "superseded_by_id": new_id,
+                            "superseded_at": datetime.now(timezone.utc).isoformat(),
+                        }
+                    ],
+                )
+        except Exception as exc:
+            logger.debug("Skipped optional revision detection (%s)", type(exc).__name__)
+
+    def revise(self, drawer_id: str, content: str, *, expected_content: str) -> bool:
+        """Correct an existing note by ID only if its content is still as read.
+
+        Preserves the ID, category, tags and desktop version history. A missing,
+        expired, superseded, out-of-scope, duplicate or changed note returns False.
+        """
+        from mempalace_evolve.desktop import DesktopError, DesktopStore
+        from mempalace_evolve.exceptions import ValidationError
+
+        if not all(
+            isinstance(v, str) and v.strip() for v in (drawer_id, expected_content, content)
+        ):
+            raise ValidationError("Provide an ID, expected content and corrected content")
+        if len(content) > 100_000:
+            raise ValidationError("Memory content cannot exceed 100000 characters")
+        with _REVISION_LOCK:
+            store = DesktopStore(self)
+            try:
+                _, before, meta = store._get(drawer_id)
+                if before != expected_content or meta.get("status") == "superseded":
+                    return False
+                if before != content:
+                    store.dispatch(
+                        {
+                            "op": "save",
+                            "id": drawer_id,
+                            "room": meta.get("room", "general"),
+                            "content": content,
+                            "expected_content": before,
+                        }
+                    )
+                return True
+            except DesktopError:
+                return False
 
     def forget(self, drawer_id: str) -> bool:
         """Delete a memory owned by this wing, returning whether it existed."""
@@ -718,20 +761,74 @@ class MemPalace:
         Returns:
             Formatted string ready to inject into system prompt.
         """
-        results = self.recall(query, limit=limit)
-        if not results:
+        from mempalace_evolve.core.evidence import historical
+        from mempalace_evolve.core.retrieval import excerpt
+        from mempalace_evolve.core.lifecycle import touch_drawers
+        from mempalace_evolve.exceptions import ValidationError
+
+        if not isinstance(query, str):
+            raise ValidationError("Context query must be text")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValidationError("Context limit must be between 1 and 100")
+        if type(max_tokens) is not int or max_tokens < 0:
+            raise ValidationError("Invalid context budget")
+        if not query.strip() or max_tokens == 0:
             return ""
-        lines = []
-        total_len = 0
-        for r in results:
-            meta = r.get("metadata", {})
-            room = meta.get("room", "")
-            prefix = f"[{room}] " if room else ""
-            line = f"- {prefix}{r['content'][:500]}"
-            if total_len + len(line) > max_tokens:
-                break
+        past = historical(query)
+        # Never inject other projects' procedural records or unrelated graph
+        # neighbors automatically. Explicit recall still supports both.
+        results = self.advanced_query.rank(
+            query,
+            mode="hybrid",
+            limit=max(12, limit),
+            threshold=0.8,
+            shared=False,
+            active_only=not past,
+        )
+        lines, used = [], []
+        space = max_tokens
+        for position, result in enumerate(results):
+            evidence = result["explanation"]["retrieval"]
+            reason = evidence["context_reason"]
+            # A paraphrase may share only the project title. Retain a close
+            # lead as an explicitly unconfirmed clue, never as a direct fact.
+            features = evidence.get("features", {})
+            related = (
+                reason == "topic_only"
+                and position < 2
+                and evidence.get("model", "").startswith("bge-")
+                and features.get("cosine", 0) >= (0.70 if features.get("answer_form") else 0.60)
+            )
+            if reason != "matched" and not related:
+                continue
+            meta = result["metadata"]
+            room = meta.get("room") or "general"
+            state = meta.get("status")
+            label = f"[{state}] " if state in ("superseded", "stale") else ""
+            if related:
+                label += "[相关线索，不能据此确认答案] "
+            text = result["content"]
+            part = excerpt(text, evidence)
+            if span := evidence.get("passage"):
+                part = ("…" if span[0] else "") + part + ("…" if span[1] < len(text) else "")
+            elif len(part) > 500:
+                part = part[:499] + "…"
+            line = f"- [{room}] {label}{part}"
+            # Do not truncate a key qualification just to fill the context.
+            cost = len(line) + bool(lines)
+            if cost > space:
+                continue
             lines.append(line)
-            total_len += len(line) + 1
+            if not related:
+                used.append(result["drawer_id"])
+            space -= cost
+            if len(lines) == limit:
+                break
+        if used:
+            try:
+                touch_drawers(self._get_collection(), used)
+            except Exception as exc:
+                logger.debug("Context feedback failed (%s)", type(exc).__name__)
         return "\n".join(lines)
 
     def export(self, format: str = "json", output: str | None = None):
@@ -1510,9 +1607,18 @@ class MemPalace:
         if collection is None:
             return BatchForgetResult(requested=len(requested))
         try:
-            found = collection.get(ids=requested, where={"wing": self._wing}, include=[])["ids"]
+            selected = collection.get(
+                ids=requested, where={"wing": self._wing}, include=["documents", "metadatas"]
+            )
+            found = selected["ids"]
             if found:
-                collection.delete(ids=found)
+                from mempalace_evolve.core.revisions import clear_legacy_previews
+                from mempalace_evolve.desktop import DesktopStore
+                from mempalace_evolve.library import forgetting
+
+                with forgetting(DesktopStore(self), found):
+                    clear_legacy_previews(collection, self._wing, selected)
+                    collection.delete(ids=found)
                 self.advanced_query.index.invalidate(found)
             return BatchForgetResult(
                 requested=len(requested), deleted=len(found), not_found=len(requested) - len(found)

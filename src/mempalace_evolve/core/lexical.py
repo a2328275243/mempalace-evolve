@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from heapq import nsmallest
 
 from mempalace_evolve.core.intent import alignment, classify, facets, facet_score
+from mempalace_evolve.core.evidence import assess, question
 
 Record = Mapping[str, object]
 Ranking = Sequence[tuple[str, float]]
@@ -31,9 +32,6 @@ _QUESTION = frozenset(
     "请问 现在 什么 怎样 怎么 如何 哪个 哪些 多少 哪里 为何 为什么 是否 能否 可以 需要 "
     "告诉 我的 这个 那个 之前 记得 帮我 最近 最新 当前 "
     "the a an my our is was were are to of for and what which where how do does did".split()
-)
-_HISTORY = re.compile(
-    r"以前|之前|原先|原来|旧版|曾经|历史|最初|过去|\b(?:old|previous|formerly|original)\b"
 )
 _CURRENT = re.compile(r"现在|最新|当前|最近|目前|当下|\b(?:current|now|latest|recent)\b")
 _CJK_QUESTION = re.compile(
@@ -127,6 +125,7 @@ class BM25Index:
     """Read-only in-memory inverted index for one filtered snapshot of a library."""
 
     def __init__(self, records: Iterable[Record]):
+        self._identifiers: dict[str, set[str]] = {}
         lengths: dict[str, float] = {}
         postings: dict[str, list[tuple[str, float]]] = defaultdict(list)
         for record in records:
@@ -141,6 +140,7 @@ class BM25Index:
                 for t, count in terms.items():
                     tf[t] += count * boost
             lengths[key] = max(1.0, size)
+            self._identifiers[key] = {term for term in tf if _identifier(term)}
             for t, count in tf.items():
                 postings[t].append((key, count))
 
@@ -153,6 +153,18 @@ class BM25Index:
             idf = math.log1p((n - df + 0.5) / (df + 0.5))
             postings[t] = [(k, idf * (_K1 + 1) * tf / (norm[k] + tf)) for k, tf in posting]
         self._postings = dict(postings)
+
+    def evidence(self, keys, weights, anchors):
+        """Reuse postings to compute coverage without re-tokenizing each candidate."""
+        hits = {key: set() for key in keys}
+        for term in set(weights).union(_canonical(t) for t in anchors):
+            for key, _ in self._postings.get(term, ()):
+                if key in hits:
+                    hits[key].add(term)
+        if anchors:
+            for key in hits:
+                hits[key].update(self._identifiers.get(key, ()))
+        return hits
 
     def search(self, query: str, limit: int = 100) -> list[tuple[str, float]]:
         """Return matching IDs and raw positive BM25 scores, best first."""
@@ -209,7 +221,7 @@ def _prior(record: Record, historical: bool) -> tuple[float, float]:
     state = meta.get("status", record.get("status"))
     penalty = 0.0
     if state == "superseded":
-        penalty = 0.04 if historical else -0.22
+        penalty = 0.18 if historical else -0.42
     elif state == "stale" or meta.get("stale") is True:
         penalty = 0.0 if historical else -0.10
     try:
@@ -237,6 +249,57 @@ def identifiers(text: str) -> frozenset[str]:
     return frozenset(_anchors(_normalize(text)))
 
 
+def shared_matcher(query: str):
+    """Require affirmative overlap before another project's procedure enters the pool.
+
+    A loose vector threshold alone admits generic troubleshooting instructions
+    on unrelated searches, especially when the local wing is empty.
+    """
+    normalized = _normalize(query).strip()
+    weights = _query_weights(normalized)
+    total = sum(weights.values())
+    required = {_canonical(t) for t in _anchors(normalized)}
+
+    def matches(text: str) -> bool:
+        if not weights:
+            return False
+        terms, _ = _tokenize(text)
+        common = weights.keys() & terms.keys()
+        if required:
+            if not required.issubset({_canonical(t) for t in terms}):
+                return False
+            if any(not t.isdecimal() for t in required):
+                return True
+            # A bare number alone is not evidence for project transfer.
+            common = {t for t in common if not t.isdecimal()}
+        return (
+            any(len(t) > 1 and weights[t] >= 0.8 for t in common)
+            and sum(weights[t] for t in common) >= 0.30 * total
+        )
+
+    return matches
+
+
+def _shared_prefix(query, candidates, docs):
+    """Detect a repeated project heading, not evidence for an attribute of it."""
+    if len(query) < 8 or len(candidates) < 3:
+        return ""
+    width = min(16, len(query) - 4)
+    prefix = query[:width]
+    matches = []
+    for key in candidates:
+        body = _normalize(str(docs[key].get("content", ""))[:width])
+        if not body.startswith(prefix[:3]):
+            continue
+        size = 3
+        while size < min(width, len(body)) and body[size] == prefix[size]:
+            size += 1
+        matches.append(size)
+    if len(matches) < 3:
+        return ""
+    return prefix[: sorted(matches, reverse=True)[2]]
+
+
 def rerank(
     query: str,
     fused: Ranking,
@@ -244,6 +307,8 @@ def rerank(
     sparse: Ranking,
     records: Iterable[Record] | Mapping[str, Record],
     limit: int = 10,
+    *,
+    index: BM25Index | None = None,
 ) -> list[dict]:
     """Reorder the fused candidate pool. Scores are ranking signals, not probabilities."""
     if limit <= 0:
@@ -262,18 +327,25 @@ def rerank(
     query = _normalize(query).strip()
     anchors = _anchors(query)
     total = sum(weights.values())
-    historical = bool(_HISTORY.search(query))
+    context = question(query)
+    historical = context.past
     current = not historical and bool(_CURRENT.search(query))
     intent = classify(query)
     constraints = facets(query)
+    evidence = index.evidence(candidates, weights, anchors) if index is not None else None
+    heading = _shared_prefix(query, candidates, docs)
+    focus = _query_weights(query[len(heading) :]) if heading else {}
     latest = max(_timestamp(docs[k]) for k in candidates) if current else 0.0
     output = []
     for key, rank_score in candidates.items():
         row = docs[key]
         text, tags, room = _fields(row)
         body = _normalize(text)
-        terms = _tokenize("\n".join((text, tags, room)))[0]
+        terms = (
+            evidence[key] if evidence is not None else _tokenize("\n".join((text, tags, room)))[0]
+        )
         coverage = sum(w for term, w in weights.items() if term in terms) / total
+        grounded = any(len(term) >= 2 and w >= 0.8 and term in terms for term, w in weights.items())
         phrase = float(query in body and coverage >= 0.99)
         exact = conflict = 0.0
         if anchors:
@@ -305,7 +377,14 @@ def rerank(
         if anchors:
             support *= 0.35 + 0.65 * exact
         facet = facet_score(constraints, body[:900])
-        role = support * min(0.40, why + outcome + era + facet)
+        scope, form = assess(context, body)
+        # A numeric answer or an official-looking note alone cannot establish
+        # relevance. Only adjust plausible matches, with no effect on exact text.
+        # Preserve recall before pair scoring: a qualification in another
+        # clause must not expel the only answer from the candidate pool.
+        base = why + outcome + era + facet + form * (1 - phrase)
+        role = support * min(0.40, base + max(scope, -0.14) * (1 - phrase))
+        review = support * min(0.40, base + scope * (1 - phrase)) - role
         score = (
             0.52 * semantic
             + 0.17 * lexical
@@ -327,6 +406,16 @@ def rerank(
             "lexical": lexical,
             "fusion": rrf,
             "coverage": coverage,
+            "term_match": grounded,
+            "topic_only": bool(
+                heading
+                and body.startswith(heading)
+                and not any(
+                    len(term) > 1 and weight >= 0.8 and term in terms and term not in heading
+                    for term, weight in focus.items()
+                )
+            ),
+            "has_identifier": bool(anchors),
             "phrase": phrase,
             "identifier_match": exact,
             "identifier_conflict": conflict,
@@ -334,6 +423,9 @@ def rerank(
             "recency": recent,
             "status_adjustment": status,
             "intent": role,
+            "scope": scope,
+            "answer_form": form,
+            "qualification": review,
             "constraint": facet,
             "cause": why,
             "decision": outcome,
@@ -341,4 +433,13 @@ def rerank(
         }
         output.append({"id": key, "score": score, "features": features})
     output.sort(key=lambda r: (-r["score"], r["id"]))
+    # Recheck explicit exclusions within a fixed shortlist. The caller may
+    # request only one hit, but this must not change the first five candidates.
+    head = output[:5]
+    if any(item["features"]["qualification"] for item in head):
+        for item in head:
+            correction = item["features"]["qualification"]
+            item["features"]["intent"] += correction
+            item["score"] += correction
+        output[:5] = sorted(head, key=lambda item: (-item["score"], item["id"]))
     return output[:limit]

@@ -7,20 +7,20 @@ v0.5 的中文检索使用独立的 512 维 BGE 模型。旧版 MiniLM 的向量
 在仓库根目录使用安装了项目依赖的 Python 环境运行以下命令。第一条命令联网获取固定版本的权重、分词器和许可证，第二条命令只在本机检查完整性。
 
 ```sh
-python tools/fetch_zh.py --output package/v0.5.1/zh-model
-python tools/fetch_zh.py --output package/v0.5.1/zh-model --verify-only
+python tools/fetch_zh.py --output package/v0.5.2/zh-model
+python tools/fetch_zh.py --output package/v0.5.2/zh-model --verify-only
 ```
 
 将 `MEMPALACE_ZH_MODEL_DIR` 设为该目录的绝对路径。下面的 PowerShell 示例只影响当前终端和从它启动的进程。
 
 ```powershell
-$env:MEMPALACE_ZH_MODEL_DIR = (Resolve-Path package/v0.5.1/zh-model).Path
+$env:MEMPALACE_ZH_MODEL_DIR = (Resolve-Path package/v0.5.2/zh-model).Path
 ```
 
 Bash 用户可用下列命令。
 
 ```sh
-export MEMPALACE_ZH_MODEL_DIR="$PWD/package/v0.5.1/zh-model"
+export MEMPALACE_ZH_MODEL_DIR="$PWD/package/v0.5.2/zh-model"
 ```
 
 设置环境变量后，重新启动使用该库的进程。如果使用共享服务，请先退出已有客户端，等旧服务退出后再启动。程序本身不会自动下载 BGE。未配置模型目录、文件缺失、摘要不符或显式启用 `MEMPALACE_EMBEDDING_BACKEND=hash` 时，中文编码器返回不可用。请勿把测试用哈希向量与既有语义库混用。

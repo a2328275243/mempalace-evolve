@@ -184,8 +184,15 @@ def check_and_deduplicate(
     if not similar:
         return {"action": "allow", "reason": "no similar found", "similar": []}
 
-    # Found similar memories
-    best_match = similar[0]  # Already sorted by similarity
+    # Similarity is useful for suggesting related notes, but a one-character
+    # edit can negate a policy, change a weekday or name a different client.
+    # The default must never report a successful write for different text.
+    if action == "skip":
+        same = [row for row in similar if row["content"].strip() == content.strip()]
+        if not same:
+            return {"action": "allow", "reason": "distinct content", "similar": similar}
+        similar = same
+    best_match = max(similar, key=lambda row: row["similarity"])
 
     if action == "skip":
         return {

@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from mempalace_evolve.core.chroma_helper import get_collection, get_all_metadata, add_drawer
 from mempalace_evolve.core.config import get_config
 from mempalace_evolve.core.knowledge_graph import KnowledgeGraph
+from mempalace_evolve.core.lifecycle import parse_saved_time
 
 
 def get_today_drawers(collection, wing=None):
@@ -32,11 +33,11 @@ def get_today_drawers(collection, wing=None):
 
         if filed_at:
             try:
-                filed_date = datetime.fromisoformat(filed_at).date()
+                filed_date = parse_saved_time(filed_at).astimezone(timezone.utc).date()
                 if filed_date == today:
                     if wing is None or meta.get("wing") == wing:
                         today_drawers.append(item)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, OverflowError):
                 pass
 
     return today_drawers
@@ -113,6 +114,12 @@ def identify_duplicates(drawers, threshold=0.95):
             text1 = d1.get("document", "").lower()
             for j in range(i + 1, n):
                 d2 = candidate_drawers[j]
+                # Equal wording in different projects or rooms is not redundant.
+                if any(
+                    (d1.get("metadata") or {}).get(field) != (d2.get("metadata") or {}).get(field)
+                    for field in ("wing", "room")
+                ):
+                    continue
                 pair_key = tuple(sorted((id(d1), id(d2))))
                 if pair_key in checked_pairs:
                     continue

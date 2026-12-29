@@ -38,14 +38,16 @@
 
 ![Local Chinese retrieval with evidence and reranking, sample notes](docs/windows-search.png)
 
-Version 0.5.1 adds Chinese query intent and distinguishes reasons, proposed
-changes and decisions. Both Windows editions include offline BGE, MiniLM and
+Version 0.5.2 protects small changes to facts across sessions. Use `recall`
+to inspect a record, `revise` to correct it with a check against its last known
+content, and `context_for` to get focused project context. Desktop edits keep
+version history. Both Windows editions include offline BGE, MiniLM and
 BM25. Full adds adaptive deep reranking of up to 12 candidates. Lite skips
 the cross-encoder for a smaller download. The default is hybrid search.
 Chinese document vectors are cached locally across restarts. You can clear
 the cache in Settings without deleting notes.
 
-[Paired retrieval evaluation](benchmarks/OPTIMIZATIONS.md) · [Local cache](docs/vector-cache.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
+[Memory updates and context](docs/continuity.md) · [Evaluation](benchmarks/QUALITY.md) · [Local cache](docs/vector-cache.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
 
 ![Windows desktop dashboard with sample data](docs/windows-dashboard.png)
 

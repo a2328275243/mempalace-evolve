@@ -15,9 +15,9 @@ Start with an empty staging directory except for the two archives. You can
 reuse that same stage to build the two editions in sequence for one version.
 
 ```powershell
-python tools/fetch_zh.py --output package/v0.5.1/zh-model
-python tools/fetch_reranker.py --output package/v0.5.1/ce-model
-python tools/windows/build.py package/v0.5.1 --wheel dist/mempalace_evolve-0.5.1-py3-none-any.whl --model "$HOME\.cache\chroma\onnx_models\all-MiniLM-L6-v2\onnx.tar.gz"
+python tools/fetch_zh.py --output package/v0.5.2/zh-model
+python tools/fetch_reranker.py --output package/v0.5.2/ce-model
+python tools/windows/build.py package/v0.5.2 --wheel dist/mempalace_evolve-0.5.2-py3-none-any.whl --model "$HOME\.cache\chroma\onnx_models\all-MiniLM-L6-v2\onnx.tar.gz"
 ```
 
 ## Full and Lite
@@ -51,7 +51,7 @@ version and runs the console health check. To rebuild only the launchers in
 an existing development kit, run the following command.
 
 ```powershell
-.\tools\windows\compile.ps1 -Kit .\package\v0.5.1\MemPalace-Evolve
+.\tools\windows\compile.ps1 -Kit .\package\v0.5.2\MemPalace-Evolve
 ```
 
 Append `-SmokeTest` to exercise the WPF controls with a temporary library

@@ -19,6 +19,16 @@ from mempalace_evolve.core.config import get_config
 logger = logging.getLogger("mempalace.lifecycle")
 
 
+def parse_saved_time(value: str) -> datetime:
+    """Read ISO dates consistently, including a UTC Z suffix on Python 3.10."""
+    if not isinstance(value, str):
+        raise TypeError("Expected an ISO timestamp")
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    stamp = datetime.fromisoformat(value)
+    return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=timezone.utc)
+
+
 def is_expired(metadata: dict) -> bool:
     """Exclude TTL-expired records even before lifecycle cleanup runs."""
     expire_at = metadata.get("expire_at")
@@ -63,9 +73,7 @@ def decay_score(
         return importance
 
     try:
-        accessed = datetime.fromisoformat(access_str)
-        if accessed.tzinfo is None:
-            accessed = accessed.replace(tzinfo=timezone.utc)
+        accessed = parse_saved_time(access_str)
     except (ValueError, TypeError):
         return importance
 
@@ -167,9 +175,7 @@ def find_compress_candidates(collection, compress_after_days: int = 60) -> dict:
                 continue
 
             try:
-                accessed = datetime.fromisoformat(access_str)
-                if accessed.tzinfo is None:
-                    accessed = accessed.replace(tzinfo=timezone.utc)
+                accessed = parse_saved_time(access_str)
             except (ValueError, TypeError):
                 continue
 
@@ -440,9 +446,7 @@ def find_ttl_expired(
                 continue
 
             try:
-                accessed = datetime.fromisoformat(access_str)
-                if accessed.tzinfo is None:
-                    accessed = accessed.replace(tzinfo=timezone.utc)
+                accessed = parse_saved_time(access_str)
             except (ValueError, TypeError):
                 continue
 
@@ -523,9 +527,7 @@ if __name__ == "__main__":
                     access_str = meta.get("last_accessed") or meta.get("filed_at", "")
                     if access_str:
                         try:
-                            accessed = datetime.fromisoformat(access_str)
-                            if accessed.tzinfo is None:
-                                accessed = accessed.replace(tzinfo=timezone.utc)
+                            accessed = parse_saved_time(access_str)
                             days = (now - accessed).days
                             if days <= 7:
                                 buckets["active_7d"] += 1

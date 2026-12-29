@@ -1,0 +1,573 @@
+{
+  "baseline": "9aa9bf9bfa2d8cd6e654515c7d9e223a49f9d4ee",
+  "datasets": {
+    "memory": {
+      "corpus": 1056,
+      "questions": 132,
+      "sha256": "ba14024d99ef166df34e29b38c6a367c07e85d654ec047d0afd1844e3b2db103",
+      "by_category": {
+        "decision": 22,
+        "hardware": 22,
+        "identifier": 22,
+        "numeric": 22,
+        "paraphrase": 22,
+        "temporal": 22
+      },
+      "hybrid": {
+        "baseline": {
+          "hits": {
+            "1": 84,
+            "5": 126,
+            "10": 129
+          },
+          "mrr@10": 0.772673,
+          "ndcg@10": 0.823969,
+          "first_by_category": {
+            "decision": 10,
+            "hardware": 15,
+            "identifier": 22,
+            "numeric": 15,
+            "paraphrase": 9,
+            "temporal": 13
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 88,
+            "5": 126,
+            "10": 130
+          },
+          "mrr@10": 0.795779,
+          "ndcg@10": 0.843201,
+          "first_by_category": {
+            "decision": 10,
+            "hardware": 17,
+            "identifier": 22,
+            "numeric": 16,
+            "paraphrase": 9,
+            "temporal": 14
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 4,
+            "lost": 0
+          },
+          "5": {
+            "gained": 1,
+            "lost": 1
+          },
+          "10": {
+            "gained": 1,
+            "lost": 0
+          }
+        }
+      },
+      "deep": {
+        "baseline": {
+          "hits": {
+            "1": 92,
+            "5": 128,
+            "10": 129
+          },
+          "mrr@10": 0.815602,
+          "ndcg@10": 0.856509,
+          "first_by_category": {
+            "decision": 10,
+            "hardware": 17,
+            "identifier": 22,
+            "numeric": 16,
+            "paraphrase": 11,
+            "temporal": 16
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 98,
+            "5": 129,
+            "10": 130
+          },
+          "mrr@10": 0.84338,
+          "ndcg@10": 0.879056,
+          "first_by_category": {
+            "decision": 10,
+            "hardware": 20,
+            "identifier": 22,
+            "numeric": 17,
+            "paraphrase": 11,
+            "temporal": 18
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 7,
+            "lost": 1
+          },
+          "5": {
+            "gained": 1,
+            "lost": 0
+          },
+          "10": {
+            "gained": 1,
+            "lost": 0
+          }
+        }
+      }
+    },
+    "transfer": {
+      "corpus": 128,
+      "questions": 64,
+      "sha256": "74d512dc81da81dc223120d8492dbe8ecebf68dd7b508c50543265af487b85ba",
+      "by_category": {
+        "decision": 32,
+        "paraphrase": 32
+      },
+      "hybrid": {
+        "baseline": {
+          "hits": {
+            "1": 2,
+            "5": 63,
+            "10": 64
+          },
+          "mrr@10": 0.451562,
+          "ndcg@10": 0.591432,
+          "first_by_category": {
+            "decision": 1,
+            "paraphrase": 1
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 7,
+            "5": 64,
+            "10": 64
+          },
+          "mrr@10": 0.49375,
+          "ndcg@10": 0.622791,
+          "first_by_category": {
+            "decision": 2,
+            "paraphrase": 5
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 5,
+            "lost": 0
+          },
+          "5": {
+            "gained": 1,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      },
+      "deep": {
+        "baseline": {
+          "hits": {
+            "1": 3,
+            "5": 63,
+            "10": 64
+          },
+          "mrr@10": 0.48151,
+          "ndcg@10": 0.614769,
+          "first_by_category": {
+            "decision": 1,
+            "paraphrase": 2
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 10,
+            "5": 64,
+            "10": 64
+          },
+          "mrr@10": 0.540625,
+          "ndcg@10": 0.658744,
+          "first_by_category": {
+            "decision": 4,
+            "paraphrase": 6
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 8,
+            "lost": 1
+          },
+          "5": {
+            "gained": 1,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      }
+    },
+    "public": {
+      "corpus": 3710,
+      "questions": 200,
+      "sha256": "dfedc10d75361ae8ccf0da06bbe62b788deec8f1e1d93ac28f1a12452c406f78",
+      "by_category": {
+        "cmrc2018_dev": 200
+      },
+      "hybrid": {
+        "baseline": {
+          "hits": {
+            "1": 154,
+            "5": 189,
+            "10": 190
+          },
+          "mrr@10": 0.844889,
+          "ndcg@10": 0.871494,
+          "first_by_category": {
+            "cmrc2018_dev": 154
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 154,
+            "5": 189,
+            "10": 190
+          },
+          "mrr@10": 0.844889,
+          "ndcg@10": 0.871494,
+          "first_by_category": {
+            "cmrc2018_dev": 154
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 0,
+            "lost": 0
+          },
+          "5": {
+            "gained": 0,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      },
+      "deep": {
+        "baseline": {
+          "hits": {
+            "1": 170,
+            "5": 189,
+            "10": 190
+          },
+          "mrr@10": 0.894306,
+          "ndcg@10": 0.908478,
+          "first_by_category": {
+            "cmrc2018_dev": 170
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 171,
+            "5": 189,
+            "10": 190
+          },
+          "mrr@10": 0.896389,
+          "ndcg@10": 0.909977,
+          "first_by_category": {
+            "cmrc2018_dev": 171
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 2,
+            "lost": 1
+          },
+          "5": {
+            "gained": 0,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      }
+    },
+    "contrast": {
+      "corpus": 48,
+      "questions": 48,
+      "sha256": "88a27c3148bcaf2c731084be6710430ad9595724df3f8a231c1521840edcab9e",
+      "by_category": {
+        "决策": 6,
+        "因果": 8,
+        "对象": 6,
+        "数值": 6,
+        "时间": 6,
+        "条件": 10,
+        "标识": 6
+      },
+      "hybrid": {
+        "baseline": {
+          "hits": {
+            "1": 38,
+            "5": 48,
+            "10": 48
+          },
+          "mrr@10": 0.895833,
+          "ndcg@10": 0.92311,
+          "first_by_category": {
+            "决策": 5,
+            "因果": 8,
+            "对象": 5,
+            "数值": 5,
+            "时间": 3,
+            "条件": 6,
+            "标识": 6
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 38,
+            "5": 48,
+            "10": 48
+          },
+          "mrr@10": 0.895833,
+          "ndcg@10": 0.92311,
+          "first_by_category": {
+            "决策": 5,
+            "因果": 8,
+            "对象": 5,
+            "数值": 5,
+            "时间": 3,
+            "条件": 6,
+            "标识": 6
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 0,
+            "lost": 0
+          },
+          "5": {
+            "gained": 0,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      },
+      "deep": {
+        "baseline": {
+          "hits": {
+            "1": 39,
+            "5": 48,
+            "10": 48
+          },
+          "mrr@10": 0.90625,
+          "ndcg@10": 0.930799,
+          "first_by_category": {
+            "决策": 5,
+            "因果": 8,
+            "对象": 5,
+            "数值": 4,
+            "时间": 4,
+            "条件": 7,
+            "标识": 6
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 39,
+            "5": 48,
+            "10": 48
+          },
+          "mrr@10": 0.90625,
+          "ndcg@10": 0.930799,
+          "first_by_category": {
+            "决策": 5,
+            "因果": 8,
+            "对象": 5,
+            "数值": 4,
+            "时间": 4,
+            "条件": 7,
+            "标识": 6
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 0,
+            "lost": 0
+          },
+          "5": {
+            "gained": 0,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      },
+      "context": {
+        "baseline": {
+          "absent": 8,
+          "empty_when_absent": 0,
+          "target_as_hint": 0,
+          "target_in_context": 48
+        },
+        "current": {
+          "absent": 8,
+          "empty_when_absent": 6,
+          "target_as_hint": 12,
+          "target_in_context": 48
+        }
+      }
+    },
+    "unseen": {
+      "corpus": 3710,
+      "questions": 200,
+      "sha256": "59449806664223437891b730fd29a1392f0164a386d736de361164c0661cf9e7",
+      "by_category": {
+        "cmrc2018_dev": 200
+      },
+      "hybrid": {
+        "baseline": {
+          "hits": {
+            "1": 154,
+            "5": 193,
+            "10": 194
+          },
+          "mrr@10": 0.856298,
+          "ndcg@10": 0.885237,
+          "first_by_category": {
+            "cmrc2018_dev": 154
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 153,
+            "5": 193,
+            "10": 194
+          },
+          "mrr@10": 0.852964,
+          "ndcg@10": 0.882737,
+          "first_by_category": {
+            "cmrc2018_dev": 153
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 0,
+            "lost": 1
+          },
+          "5": {
+            "gained": 0,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      },
+      "deep": {
+        "baseline": {
+          "hits": {
+            "1": 163,
+            "5": 193,
+            "10": 194
+          },
+          "mrr@10": 0.883214,
+          "ndcg@10": 0.905337,
+          "first_by_category": {
+            "cmrc2018_dev": 163
+          }
+        },
+        "current": {
+          "hits": {
+            "1": 163,
+            "5": 193,
+            "10": 194
+          },
+          "mrr@10": 0.881964,
+          "ndcg@10": 0.904336,
+          "first_by_category": {
+            "cmrc2018_dev": 163
+          }
+        },
+        "changes": {
+          "1": {
+            "gained": 0,
+            "lost": 0
+          },
+          "5": {
+            "gained": 0,
+            "lost": 0
+          },
+          "10": {
+            "gained": 0,
+            "lost": 0
+          }
+        }
+      }
+    }
+  },
+  "continuity": {
+    "baseline": {
+      "passed": 3,
+      "total": 20,
+      "checks": {
+        "retained_permission": false,
+        "retained_environment": false,
+        "retained_weekday": false,
+        "separate_client_server": false,
+        "no_irrelevant_procedure_client_server": false,
+        "separate_group": false,
+        "no_irrelevant_procedure_group": false,
+        "separate_proposal": false,
+        "no_irrelevant_procedure_proposal": false,
+        "current_context": false,
+        "history_readable": true,
+        "private_project": true,
+        "no_automatic_cross_project": false,
+        "unrelated_question": false,
+        "hybrid_latest": false,
+        "deep_latest": false,
+        "matching_excerpt": false,
+        "not_recalled_after_deletion": true,
+        "empty_when_only_unrelated_procedures_remain": false,
+        "no_history_inheritance": false
+      }
+    },
+    "current": {
+      "passed": 20,
+      "total": 20,
+      "checks": {
+        "retained_permission": true,
+        "retained_environment": true,
+        "retained_weekday": true,
+        "separate_client_server": true,
+        "no_irrelevant_procedure_client_server": true,
+        "separate_group": true,
+        "no_irrelevant_procedure_group": true,
+        "separate_proposal": true,
+        "no_irrelevant_procedure_proposal": true,
+        "current_context": true,
+        "history_readable": true,
+        "private_project": true,
+        "no_automatic_cross_project": true,
+        "unrelated_question": true,
+        "hybrid_latest": true,
+        "deep_latest": true,
+        "matching_excerpt": true,
+        "not_recalled_after_deletion": true,
+        "empty_when_only_unrelated_procedures_remain": true,
+        "no_history_inheritance": true
+      }
+    }
+  }
+}
