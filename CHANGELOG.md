@@ -2,6 +2,14 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.5.2] - 2026-12-29
+
+- Keep near-duplicate writes with materially different wording, including changed permissions, dates and environments. Restrict automatic supersession to explicit changes and tightly matched settings.
+- Add guarded corrections via SDK, MCP and REST. Preserve desktop version history and reject edits based on stale drafts.
+- Keep automatic context in one project, mark uncertain leads and return matching passages from long notes. Require matching evidence to reuse another project's procedural memory in search.
+- Clear active revisions on permanent deletion, isolate consolidation by room and normalize imported UTC timestamps on Python 3.10.
+- Reuse the existing MiniLM, BGE and mMARCO weights. Include cross-session regression checks and five paired retrieval evaluations.
+
 ## [0.5.1] - 2026-12-28
 
 - Add Chinese question and evidence matching for reasons, decisions, constraints and policy changes.

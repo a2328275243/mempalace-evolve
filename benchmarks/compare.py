@@ -1,4 +1,4 @@
-"""Paired 0.5.0 vs working-tree benchmark on disposable, identical Chroma stores."""
+"""Paired 0.5.0 vs 0.5.1 benchmark on disposable, identical Chroma stores."""
 
 import argparse
 import hashlib
@@ -145,14 +145,12 @@ def main():
     os.environ["MEMPALACE_EMBEDDING_BACKEND"] = "auto"
     os.environ["MEMPALACE_ROOT"] = os.environ["MEMPALACE_PATH"] = str(args.work)
     os.environ["ANONYMIZED_TELEMETRY"] = "False"
-    if args.version == "old":
-        src = WORK / "prior"
-        archive = subprocess.check_output(["git", "archive", "--format=zip", OLD, "src"], cwd=ROOT)
-        with zipfile.ZipFile(io.BytesIO(archive)) as z:
-            z.extractall(src)
-        sys.path.insert(0, str(src / "src"))
-    else:
-        sys.path.insert(0, str(ROOT / "src"))
+    revision = OLD if args.version == "old" else "9aa9bf9bfa2d8cd6e654515c7d9e223a49f9d4ee"
+    src = WORK / revision
+    archive = subprocess.check_output(["git", "archive", "--format=zip", revision, "src"], cwd=ROOT)
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        z.extractall(src)
+    sys.path.insert(0, str(src / "src"))
     from mempalace_evolve import __version__
 
     assert __version__ == ("0.5.0" if args.version == "old" else "0.5.1")

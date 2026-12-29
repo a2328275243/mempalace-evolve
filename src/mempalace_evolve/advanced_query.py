@@ -86,7 +86,12 @@ class AdvancedQuery:
         if collection is None:
             return []
         palace = self._palace
-        records = eligible(collection, palace.wing, shared=shared, **filters)
+        if mode in {"hybrid", "deep"} and not filters.get("metadata_filter"):
+            from mempalace_evolve.core.evidence import question
+
+            if question(query).current:
+                filters.setdefault("active_only", True)
+        records = eligible(collection, palace.wing, shared=shared, query=query, **filters)
         matches = self.index.rank(
             collection, records, query, limit=limit, threshold=threshold, mode=mode
         )

@@ -98,6 +98,20 @@ def editing(store, key: str, text: str, meta: dict, reason: str = "编辑前"):
         yield
 
 
+@contextmanager
+def forgetting(store, keys):
+    """Prevent a later note with the same deterministic ID inheriting deleted revisions."""
+    if not (store.palace.path / "library.sqlite3").is_file():
+        yield
+        return
+    with _db(store) as db:
+        db.executemany(
+            "DELETE FROM versions WHERE wing=? AND key=? AND archived=''",
+            [(store.wing, key) for key in keys],
+        )
+        yield
+
+
 def _history(store, key):
     from .desktop import _item
 

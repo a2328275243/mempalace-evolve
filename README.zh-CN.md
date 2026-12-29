@@ -11,7 +11,13 @@
 Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `Portable.zip`
 后双击 `MemPalace.exe`。完整版和 Lite 均内置 Python、MiniLM、中文 BGE 与 BM25，可离线使用。需要深度重排请选择完整版，想减小下载体积请选择 Lite。
 
-## v0.5.1 中文检索
+## v0.5.2 让 AI 在下一次会话读到正确的记忆
+
+同一项目尽量沿用固定分组。两条内容很像但条件不同的事实可以分别保存。用户改变主意时，桌面上编辑原记录即可保留版本历史。通过 AI 客户端操作时，先用 `recall` 核对原文和 ID，再用 `revise` 更正。旧内容已经被修改时，系统会拒绝覆盖。
+
+新会话可用 `context_for` 获取当前项目的相关上下文。它可能返回空内容，也可能将证据较弱的片段标为「相关线索」。重要结论仍需核对原文。[跨会话使用和边界](docs/continuity.md)
+
+## 中文检索
 
 | 想做什么 | 搜索方式 |
 |---|---|
@@ -24,7 +30,7 @@ Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `
 升级后沿用原向量库。新版会区分原因、草案和已确认的决定。首次中文语义查询需要计算候选向量，大库可能需要等待几十秒。重启后会复用本地向量，可从“设置与帮助”清理缓存。
 详情会显示命中来源及分数，分数仅用于排序，不表示正确概率。
 
-[新旧版本对照评测](benchmarks/OPTIMIZATIONS.md) · [向量缓存与隐私](docs/vector-cache.md) · [中文模型](docs/chinese-model.md) · [混合检索](docs/bm25.md) · [深度重排](docs/reranker.md)
+[跨会话与检索评测](benchmarks/QUALITY.md) · [向量缓存与隐私](docs/vector-cache.md) · [中文模型](docs/chinese-model.md) · [混合检索](docs/bm25.md) · [深度重排](docs/reranker.md)
 
 ## 桌面使用
 

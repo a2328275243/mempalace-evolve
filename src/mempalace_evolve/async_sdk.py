@@ -176,9 +176,15 @@ class AsyncMemPalace:
         """Store a memory asynchronously."""
         return await self._run("remember", content=content, room=room, **kwargs)
 
+    async def revise(self, drawer_id: str, content: str, *, expected_content: str) -> bool:
+        """Correct a note only if its text still matches the version read."""
+        return await self._run(
+            "revise", drawer_id=drawer_id, content=content, expected_content=expected_content
+        )
+
     async def forget(self, memory_id: str) -> bool:
         """Delete a memory by ID."""
-        return await self._run("forget", memory_id=memory_id)
+        return await self._run("forget", drawer_id=memory_id)
 
     # ------------------------------------------------------------------
     # Search and retrieval
@@ -355,9 +361,9 @@ class AsyncMemPalace:
         """Retrieve the most recently stored memories."""
         return await self._run("recent", limit=limit, room=room)
 
-    async def context_for(self, query: str) -> str:
-        """Get relevant context for a new query (for prompt injection)."""
-        return await self._run("context_for", query=query)
+    async def context_for(self, query: str, *, limit: int = 10, max_tokens: int = 2000) -> str:
+        """Return focused context with the same budget as the synchronous SDK."""
+        return await self._run("context_for", query=query, limit=limit, max_tokens=max_tokens)
 
     # ------------------------------------------------------------------
     # Spaced repetition

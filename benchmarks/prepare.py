@@ -64,8 +64,10 @@ def spans(text: str):
         start = end
 
 
-def build_public(articles: list[dict]) -> dict:
+def build_public(articles: list[dict], *, skip_questions: int = 0) -> dict:
     """Find one unambiguous labelled question per article before fixed sampling."""
+    if skip_questions < 0:
+        raise ValueError("Negative offset")
     docs: dict[str, str] = {}
     by_article: dict[str, list] = {}
     for article in articles:
@@ -106,8 +108,9 @@ def build_public(articles: list[dict]) -> dict:
                 queries.append(qa)
                 seen_questions.add(qa["text"])
                 break
-        if len(queries) == PUBLIC_QUERIES:
+        if len(queries) == PUBLIC_QUERIES + skip_questions:
             break
+    queries = queries[skip_questions:]
     if len(queries) != PUBLIC_QUERIES:
         raise ValueError("Insufficient labelled questions in the source.")
     corpus = sorted(
@@ -125,6 +128,7 @@ def build_public(articles: list[dict]) -> dict:
             "credit": "Cui et al., 2019, https://aclanthology.org/D19-1600/",
             "adaptation": "Non-overlapping passage segmentation and question sampling.",
             "eligible_articles": len(by_article),
+            **({"skip_questions": skip_questions} if skip_questions else {}),
             "max_chars": MAX_CHARS,
         },
     }

@@ -35,17 +35,21 @@ def _tags(value) -> list[str]:
     return list(dict.fromkeys(part for part in parts if part))
 
 
-def _item(key: str, content: str, meta: dict) -> dict:
+def _item(key: str, content: str, meta: dict, *, version=True) -> dict:
     created = str(meta.get("filed_at") or meta.get("added_at") or "")
-    return {
+    item = {
         "id": key,
         "content": content,
         "room": meta.get("room") or "general",
         "tags": _tags(meta.get("tags") or ""),
         "favorite": meta.get("favorite") is True,
+        "status": meta.get("status", "active"),
         "created": created,
         "updated": str(meta.get("updated_at") or created),
     }
+    if version:
+        item["edit_version"] = _edit_version(item)
+    return item
 
 
 def _matches(item: dict, query: str) -> bool:
@@ -53,6 +57,13 @@ def _matches(item: dict, query: str) -> bool:
     label = {"general": "常规", "playground": "交互记录"}.get(item["room"], "")
     haystack = "\n".join((item["content"], item["room"], label, *item["tags"])).casefold()
     return all(word in haystack for word in query.casefold().split())
+
+
+def _edit_version(item: dict) -> str:
+    """Only user-visible fields participate. A recall counter is not an edit."""
+    fields = ("id", "content", "room", "tags", "favorite", "status", "updated")
+    data = json.dumps([item[name] for name in fields], ensure_ascii=False)
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 def _validate(content: str, room: str) -> None:
@@ -125,7 +136,7 @@ class DesktopStore:
         limit = max(1, min(200, int(request.get("limit", 80))))
         records = list(self._records())
         metadata = {key: meta for key, _, meta in records}
-        items = [_item(*record) for record in records]
+        items = [_item(*record, version=False) for record in records]
         rooms = Counter(i["room"] for i in items)
         candidates = [
             i
@@ -139,6 +150,15 @@ class DesktopStore:
             # The desktop intentionally never includes other wings' procedural notes.
             lookup = {item["id"]: item for item in candidates}
             rows = [{**item, "metadata": metadata[item["id"]]} for item in candidates]
+            from mempalace_evolve.core.evidence import question
+
+            if mode in {"hybrid", "deep"} and question(query).current:
+                rows = [
+                    row
+                    for row in rows
+                    if row["status"] not in {"superseded", "stale"}
+                    and row["metadata"].get("stale") is not True
+                ]
             hits = self.palace.advanced_query.index.rank(
                 self.collection, rows, query, mode=mode, limit=len(rows)
             )
@@ -147,6 +167,8 @@ class DesktopStore:
         elif query:
             candidates = [i for i in candidates if _matches(i, query)]
         visible = candidates[offset : offset + limit]
+        for item in visible:
+            item["edit_version"] = _edit_version(item)
         return {
             "items": visible,
             "evidence": {i["id"]: evidence[i["id"]] for i in visible if i["id"] in evidence},
@@ -166,7 +188,16 @@ class DesktopStore:
         room = request.get("room", "general")
         _validate(text, room)
         room = room.strip()
-        meta = self._get(key)[2] if key else {}
+        before = self._get(key) if key else None
+        if before and "expected_content" in request and request["expected_content"] != before[1]:
+            raise DesktopError("记忆已经改变，请刷新后再编辑。")
+        if (
+            before
+            and "expected_version" in request
+            and request["expected_version"] != _item(*before)["edit_version"]
+        ):
+            raise DesktopError("另一客户端已更新这条记忆。请先复制草稿，再刷新并合并修改。")
+        meta = before[2] if before else {}
         if any(
             doc_id != key and content == text and old.get("room") == room
             for doc_id, content, old in self._records()
@@ -182,6 +213,8 @@ class DesktopStore:
             meta["memory_type"] = _ROOM_TYPE_MAP.get(room, EPISODIC)
         _prepare(text, room, self.wing, meta)
         meta["updated_at"] = _now()
+        if before and before[1] != text:
+            meta["last_accessed"] = meta["updated_at"]
         if key:
             from mempalace_evolve.library import editing
 

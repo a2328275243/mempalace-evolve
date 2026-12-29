@@ -1,7 +1,6 @@
-﻿"""Integration tests: batch API, context manager, thread safety, edge cases."""
+"""Integration tests: batch API, context manager, thread safety, edge cases."""
 
 import concurrent.futures
-import json
 import time
 from pathlib import Path
 
@@ -10,6 +9,7 @@ import pytest
 # ======================================================================
 # Batch API Tests
 # ======================================================================
+
 
 class TestBatchAPI:
     def test_batch_remember(self, palace):
@@ -46,24 +46,30 @@ class TestBatchAPI:
         assert ids[0] != ""
 
     def test_batch_forget(self, palace):
-        result = palace.batch_remember([
-            {"content": "Memory A", "room": "general"},
-            {"content": "Memory B", "room": "general"},
-        ])
+        result = palace.batch_remember(
+            [
+                {"content": "Memory A", "room": "general"},
+                {"content": "Memory B", "room": "general"},
+            ]
+        )
         deleted = palace.batch_forget(result.ids)
         assert deleted.deleted == 2
 
     def test_batch_forget_partial(self, palace):
-        result = palace.batch_remember([
-            {"content": "Only one to keep"},
-        ])
+        result = palace.batch_remember(
+            [
+                {"content": "Only one to keep"},
+            ]
+        )
         # Some implementations may succeed on delete of nonexistent IDs
         deleted = palace.batch_forget(result.ids + ["drawer_fake_id_never_exists"])
         assert deleted.deleted >= 1  # At least the real one was deleted
 
+
 # ======================================================================
 # Context Manager Tests
 # ======================================================================
+
 
 class TestContextManager:
     def test_enter_exit(self, tmp_palace):
@@ -88,9 +94,11 @@ class TestContextManager:
         # After exit, thread should be stopped
         assert palace._evolve_thread is None
 
+
 # ======================================================================
 # Thread Safety Tests
 # ======================================================================
+
 
 class TestThreadSafety:
     def test_concurrent_remember(self, tmp_palace):
@@ -127,9 +135,11 @@ class TestThreadSafety:
 
         assert all_ok
 
+
 # ======================================================================
 # Edge Cases
 # ======================================================================
+
 
 class TestEdgeCases:
     def test_empty_recall(self, palace):
@@ -137,26 +147,26 @@ class TestEdgeCases:
         assert results == []
 
     def test_remember_unicode_special_chars(self, palace):
-        unicode_str = "\U0001F680\u2705\u26A1"
+        unicode_str = "\U0001f680\u2705\u26a1"
         content = "Emoji test: " + unicode_str
         did = palace.remember(content, room="test")
         assert did
         results = palace.recall("emoji test", limit=1)
-        assert len(results) >= 0
+        assert [hit["content"] for hit in results] == [content]
 
     def test_remember_with_special_chars(self, palace):
         content = "Memory with special chars: hello_world @test #hash"
         did = palace.remember(content, room="test")
         assert did
-    def test_empty_recall(self, palace):
-        results = palace.recall("")
-        assert results == []
+
+    def test_blank_recall_with_nonempty_library(self, palace):
+        palace.remember("This note must not match a blank query.")
+        assert palace.recall(" \t\n  ") == []
 
     def test_recall_very_long_query(self, palace):
         long_query = "Python " * 1000
         results = palace.recall(long_query)
         assert isinstance(results, list)
-
 
     def test_remember_very_long_content(self, palace):
         long_content = "X" * 10000
@@ -181,35 +191,47 @@ class TestEdgeCases:
         id2 = palace.remember("Same content", room="test")
         assert id1 == id2  # Dedup: same content = same ID
 
+
 # ======================================================================
 # Performance Baseline Tests
 # ======================================================================
 
+
 class TestPerformance:
     def test_batch_vs_individual(self, tmp_palace):
+        """Compare the same ten writes at equal initial database sizes."""
+        from statistics import median
+
         from mempalace_evolve import MemPalace
+        from mempalace_evolve.core.chroma_helper import close_client
 
-        palace = MemPalace(tmp_palace)
+        paths = [Path(tmp_palace) / name for name in ("batch", "individual")]
+        timings = [[], []]
+        try:
+            with MemPalace(paths[0]) as batch, MemPalace(paths[1]) as individual:
+                # The first write in each library includes lazy Chroma initialization.
+                # Alternate the order and never reuse a previously deleted ID.
+                for round_number in range(5):
+                    items = [
+                        {"content": f"Performance test memory {round_number}-{i}", "room": "perf"}
+                        for i in range(10)
+                    ]
+                    for index in (0, 1) if round_number % 2 == 0 else (1, 0):
+                        start = time.perf_counter()
+                        if index == 0:
+                            ids = batch.batch_remember(items).ids
+                        else:
+                            ids = [individual.remember(**item) for item in items]
+                        timings[index].append(time.perf_counter() - start)
+                        assert len(set(ids)) == len(items)
+                    expected = len(items) * (round_number + 1)
+                    assert batch.count_memories() == individual.count_memories() == expected
+        finally:
+            for path in paths:
+                close_client(str(path / "palace"))
 
-        items = [{"content": f"Performance test memory {i}", "room": "perf"} for i in range(10)]
-
-        # Batch
-        start = time.time()
-        result = palace.batch_remember(items)
-        batch_time = time.time() - start
-
-        # Cleanup
-        palace.batch_forget(result.ids)
-
-        # Individual
-        start = time.time()
-        for item in items:
-            palace.remember(item["content"], room=item["room"])
-        individual_time = time.time() - start
-
-        # Batch should be at least as fast (or within reasonable margin)
-        # This is a soft assertion — just records the numbers
+        print(f"Cold writes: batch {timings[0][0]:.3f}s, individual {timings[1][0]:.3f}s")
+        batch_time, individual_time = (median(series[1:]) for series in timings)
         assert batch_time < individual_time * 2, (
             f"Batch {batch_time:.3f}s vs individual {individual_time:.3f}s"
         )
-

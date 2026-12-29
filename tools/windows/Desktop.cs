@@ -28,7 +28,7 @@ internal sealed partial class DesktopApp {
     private bool busy, editing, starred, initialized, ignoreSearch, closed;
     private string searchMode = "hybrid";
     private Map evidence = new Map();
-    private string room = "", editId = "", original = "", selected = "";
+    private string room = "", editId = "", original = "", selected = "", editVersion = "";
     private int offset, total, count;
     private Map current;
     private readonly List<Button> rows = new List<Button>();
@@ -410,6 +410,7 @@ internal sealed partial class DesktopApp {
                 sources.Add((model.StartsWith("bge-") ? "中文 BGE" : model=="hash" ? "哈希向量" : "MiniLM")+" 第 "+signal["dense_rank"]+" 名");
             if(signal["bm25_rank"]!=null) sources.Add("BM25 第 "+signal["bm25_rank"]+" 名");
             if(signal.ContainsKey("logit")) sources.Add("深度重排");
+            if(signal.ContainsKey("passage")) sources.Add("长文片段匹配");
             if(signal.ContainsKey("features")) {
                 var features=signal["features"] as Map;
                 if(Convert.ToDouble(features["identifier_match"])>0) sources.Add("型号或数字匹配");
@@ -420,8 +421,12 @@ internal sealed partial class DesktopApp {
                     else if(Convert.ToDouble(features["cause"])>0) sources.Add("原因说明");
                     else if(Convert.ToDouble(features["temporal"])>0) sources.Add("时间匹配");
                 }
-                if(Convert.ToDouble(features["intent"])<0) sources.Add("时态或状态不匹配");
+                if(features.ContainsKey("answer_form") && Convert.ToDouble(features["answer_form"])<0)
+                    sources.Add("缺少所问数值或型号");
+                else if(Convert.ToDouble(features["intent"])<0) sources.Add("时间或条件可能不符");
             }
+            if(Str(signal,"context_reason")=="weak_match") sources.Add("关联较弱，请核对原文");
+            if(Str(signal,"context_reason")=="topic_only") sources.Add("仅主题相近，请核对原文");
             Label("MatchText").Text=String.Join("    ·    ",sources);
             var values=new List<string>();
             if(signal["cosine"]!=null) values.Add("余弦相似度  "+Convert.ToDouble(signal["cosine"]).ToString("0.000"));
@@ -430,7 +435,9 @@ internal sealed partial class DesktopApp {
             if((bool)signal["reranked"])values.Add("重排分  "+Convert.ToDouble(signal["score"]).ToString("0.000"));
             Label("MatchScores").Text=String.Join("     ",values);
         }
-        Label("DetailRoom").Text = RoomName(Str(item,"room"));
+        string status=Str(item,"status");
+        Label("DetailRoom").Text = RoomName(Str(item,"room"))+
+            (status=="superseded" ? " · 已被替代" : status=="stale" ? " · 待复核" : "");
         Label("DetailTime").Text = "更新于 " + Stamp(item,true);
         Label("DetailTime").ToolTip = "创建于 " + Str(item,"created");
         var tagList = Element<WrapPanel>("TagList");
@@ -464,6 +471,7 @@ internal sealed partial class DesktopApp {
     private void Edit(Map item) {
         searchTimer.Stop();
         editId = Str(item,"id");
+        editVersion = Str(item,"edit_version");
         editing = true;
         if (current == null) {
             Show("ListPanel", false);
@@ -516,7 +524,7 @@ internal sealed partial class DesktopApp {
             .Select(t=>t.Trim().TrimStart('#')).Where(t=>t.Length>0).Distinct().ToArray();
         bool star = Element<CheckBox>("EditorStar").IsChecked == true;
         await Execute("保存", async () => {
-            var row = await db.Send(new { op="save", id=editId, content=text, room=category, tags=tags, favorite=star });
+            var row = await db.Send(new { op="save", id=editId, content=text, room=category, tags=tags, favorite=star, expected_version=editVersion });
             EndEdit();
             ResetFilter(room == category ? room : "", starred && star);
             await LoadPage(Str((Map)row["item"],"id"));

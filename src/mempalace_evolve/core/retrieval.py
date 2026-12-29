@@ -10,10 +10,11 @@ import threading
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-from mempalace_evolve.core.lexical import BM25Index, fuse, rerank
+from mempalace_evolve.core.lexical import BM25Index, fuse, identifiers, rerank, shared_matcher
 from mempalace_evolve.core.lifecycle import is_expired
 from mempalace_evolve.core.vector_cache import VectorCache
 from mempalace_evolve.core.intent import semantic_view
+from mempalace_evolve.core.evidence import context_reason, historical
 from mempalace_evolve.core.zh_encoder import get_encoder
 from mempalace_evolve.exceptions import ValidationError
 
@@ -21,6 +22,8 @@ logger = logging.getLogger("mempalace.retrieval")
 _CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f]")
 MODES = ("semantic", "bm25", "fusion", "hybrid", "deep")
 DEEP_POOL = 12
+CHUNK_LENGTH = 440
+CHUNK_STEP = 376
 
 
 def _pool_size(rows):
@@ -48,7 +51,14 @@ def _cross_rank(query, rows, records, cache):
     if model is None or not rows:
         return
     window = rows[: _pool_size(rows)]
-    texts = [records[row["id"]]["content"] for row in window]
+    # Let the original hybrid ranking count more when the vector margin
+    # independently agrees with its top result.
+    best = window[0].get("features", {})
+    lead = best.get("cosine", 0) - max(
+        (row.get("features", {}).get("cosine", 0) for row in window[1:]), default=0
+    )
+    pair_weight = 0.60 if lead >= 0.06 and best.get("scope", 0) >= 0 else 0.75
+    texts = [excerpt(records[row["id"]]["content"], row) for row in window]
     batch_key = (
         model.name,
         hashlib.sha256(query.encode()).digest(),
@@ -77,8 +87,14 @@ def _cross_rank(query, rows, records, cache):
         # Compress the uncalibrated logit to a bounded ranking signal. It is
         # not a probability and never replaces the exact-match evidence.
         pair = 0.5 + 0.5 * math.tanh(logit / 6.0)
-        role = row.get("features", {}).get("intent", 0.0)
-        row["score"] = 0.4 * row["hybrid_score"] + 0.6 * pair + 0.6 * role
+        features = row.get("features", {})
+        adjustment = features.get("intent", 0.0) + features.get("status_adjustment", 0.0)
+        # Repeating the question inside a disqualified proposal can give
+        # that proposal a very high pair score despite its scope mismatch.
+        if features.get("scope", 0.0) <= -0.35 and not features.get("phrase"):
+            pair = min(pair, 0.5)
+        row["score"] = (1 - pair_weight) * row["hybrid_score"] + pair_weight * (pair + adjustment)
+        row["pair_weight"] = pair_weight
     rows[: len(window)] = sorted(window, key=lambda r: (-r["score"], r["id"]))
 
 
@@ -87,6 +103,8 @@ def eligible(
     wing,
     *,
     shared=False,
+    query=None,
+    active_only=False,
     room=None,
     memory_types=None,
     tags=None,
@@ -108,10 +126,17 @@ def eligible(
     where = clauses[0] if len(clauses) == 1 else {"$and": clauses}
     batch = collection.get(where=where, include=["metadatas", "documents"])
     records = []
+    relevant = shared_matcher(query) if shared and query else None
     for key, text, meta in zip(batch["ids"], batch["documents"], batch["metadatas"]):
         if not meta or is_expired(meta) or not text:
             continue
+        if active_only and (
+            meta.get("status") in ("superseded", "stale") or meta.get("stale") is True
+        ):
+            continue
         if meta.get("wing") != wing and not (shared and meta.get("memory_type") == "procedural"):
+            continue
+        if meta.get("wing") != wing and relevant and not relevant(text):
             continue
         labels = [
             t.strip() for t in str(meta.get("tags", "")).replace("，", ",").split(",") if t.strip()
@@ -144,10 +169,40 @@ def eligible(
 
 def _chunks(text):
     """Cover the end of long imported notes too, with 64 overlapping characters."""
-    for start in range(0, len(text), 376):
-        yield text[start : start + 440]
-        if start + 440 >= len(text):
+    for start in range(0, len(text), CHUNK_STEP):
+        yield text[start : start + CHUNK_LENGTH]
+        if start + CHUNK_LENGTH >= len(text):
             break
+
+
+def excerpt(text, row):
+    """Select the passage that actually matched, keeping full notes in recall()."""
+    span = row.get("passage")
+    return text[span[0] : span[1]] if span else text
+
+
+def _match_span(text, literals, semantic):
+    """Center a long excerpt on the matching phrase or complete device code."""
+    for literal, pattern in literals:
+        if match := pattern.search(text):
+            start = max(0, min(match.start() - 96, len(text) - CHUNK_LENGTH))
+            start = max(start, match.start() + len(literal) - CHUNK_LENGTH)
+            return start, start + CHUNK_LENGTH
+    return semantic
+
+
+def _literal_patterns(query):
+    words = sorted(identifiers(query), key=lambda t: (-len(t), t))
+    for term in [query.strip(), *words[:8]]:
+        if term and len(term) <= CHUNK_LENGTH:
+            # ASCII boundaries: adjacent Chinese characters are not part of an
+            # identifier, but "E-55" must not select the paragraph for E-551.
+            token = re.escape(term)
+            if term.isascii() and term[0].isalnum():
+                token = r"(?<![a-z0-9])" + token
+            if term.isascii() and term[-1].isalnum():
+                token += r"(?![a-z0-9])"
+            yield term, re.compile(token, re.IGNORECASE)
 
 
 class RetrievalIndex:
@@ -157,6 +212,7 @@ class RetrievalIndex:
         self._lock = threading.RLock()
         self._vectors = OrderedDict()
         self._pairs = OrderedDict()
+        self._passages = {}
         self._cache = VectorCache(root)
         self._pruned = False
         self.last_index = {}
@@ -169,6 +225,7 @@ class RetrievalIndex:
             self._lexical = None
             self._snapshot = None
             self._pairs.clear()
+            self._passages.clear()
             if keys is None:
                 self._vectors.clear()
             else:
@@ -253,7 +310,13 @@ class RetrievalIndex:
             "memory": in_memory,
             "disk": len(keys) - in_memory - len(missing),
         }
-        scores = np.maximum.reduceat(np.einsum("ij,j->i", np.asarray(vectors), vector), starts)
+        similarity = np.einsum("ij,j->i", np.asarray(vectors), vector)
+        scores = np.maximum.reduceat(similarity, starts)
+        for row, start, end in zip(records, starts, starts[1:] + [len(chunks)]):
+            if end - start > 1:
+                best = start + int(np.argmax(similarity[start:end]))
+                offset = (best - start) * CHUNK_STEP
+                self._passages[row["id"]] = (offset, offset + len(chunks[best]))
         return {r["id"]: float(s) for r, s in zip(records, scores)}
 
     def _dense(self, collection, query, records):
@@ -306,6 +369,7 @@ class RetrievalIndex:
             return self._rank(collection, records, query, limit, threshold, mode)
 
     def _rank(self, collection, records, query, limit, threshold, mode):
+        self._passages.clear()
         cap = 80 if mode in ("hybrid", "deep", "fusion") else max(80, limit)
         by_id = {r["id"]: r for r in records}
         cosine = {}
@@ -332,9 +396,19 @@ class RetrievalIndex:
         fused = fuse(dense, sparse, limit=cap * 2)
         if mode in ("hybrid", "deep"):
             depth = max(limit, DEEP_POOL) if mode == "deep" else limit
-            ranked = rerank(query, fused, dense, sparse, by_id, limit=depth)
+            ranked = rerank(query, fused, dense, sparse, by_id, limit=depth, index=self._lexical)
             if not ranked and dense:
                 ranked = [{"id": key, "score": value} for key, value in dense[:depth]]
+            literals = None
+            for row in ranked:
+                key = row["id"]
+                body = by_id[key]["content"]
+                if len(body) > CHUNK_LENGTH:
+                    if literals is None:
+                        literals = list(_literal_patterns(query))
+                    span = _match_span(body, literals, self._passages.get(key))
+                    if span:
+                        row["passage"] = list(span)
             if mode == "deep":
                 _cross_rank(query, ranked, by_id, self._pairs)
                 ranked = ranked[:limit]
@@ -345,6 +419,7 @@ class RetrievalIndex:
         rrf = dict(fused)
         dense_rank = {key: i for i, (key, _) in enumerate(dense, 1)}
         sparse_rank = {key: i for i, (key, _) in enumerate(sparse, 1)}
+        past = historical(query)
         for hit in ranked:
             key = hit["id"]
             hit["score"] = round(float(hit["score"]), 7)
@@ -358,4 +433,6 @@ class RetrievalIndex:
                 rrf=rrf.get(key),
                 reranked=mode in ("hybrid", "deep") and "features" in hit,
             )
+            if mode in ("hybrid", "deep"):
+                hit["context_reason"] = context_reason(hit.get("features", {}), backend, past)
         return ranked
