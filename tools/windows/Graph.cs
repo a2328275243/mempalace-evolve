@@ -53,7 +53,7 @@ internal sealed partial class DesktopApp {
             ActionButton("新建关系",()=>RelationEditor(null),"Primary","AddRelation")));
         bar.Margin=new Thickness(0,0,0,14);
         DockPanel.SetDock(bar,Dock.Top); body.Children.Add(bar);
-        var foot=Caption("图谱关系在同一数据目录中共享。标签关联来自当前分组的分类与标签，随记忆同步变化。",0);
+        var foot=Caption((projectStrict ? "严格隔离 · 仅显示本项目图谱。" : "普通项目共用图谱。")+"标签关联仅来自当前项目。",0);
         DockPanel.SetDock(foot,Dock.Bottom);body.Children.Add(foot);
         var area=new DockPanel();
         var top=Pair(T(Str(graph,"entities")+" 个节点   ·   "+Str(graph,"facts")+" 条关系   ·   "+Str(graph,"tag_edges")+" 条标签关联",13,"#476467"),

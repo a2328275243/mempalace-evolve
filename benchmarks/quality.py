@@ -50,16 +50,14 @@ def prepare_inputs():
 
 def activate(path, version):
     """Prepend the chosen source snapshot before importing any SDK modules."""
-    root = prepare.ROOT
-    if version == "baseline":
-        out = path / "baseline-code"
-        if not out.is_dir():
-            code = subprocess.check_output(
-                ["git", "archive", "--format=zip", BASE, "src"], cwd=root
-            )
-            with zipfile.ZipFile(io.BytesIO(code)) as z:
-                z.extractall(out)
-        root = out
+    revision = BASE if version == "baseline" else "2b49318b7c26331e91e0d4021283b364b3c425f4"
+    root = path / revision
+    if not root.is_dir():
+        code = subprocess.check_output(
+            ["git", "archive", "--format=zip", revision, "src"], cwd=prepare.ROOT
+        )
+        with zipfile.ZipFile(io.BytesIO(code)) as archive:
+            archive.extractall(root)
     for key in (
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",

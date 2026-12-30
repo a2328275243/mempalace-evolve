@@ -16,6 +16,7 @@ from heapq import nsmallest
 
 from mempalace_evolve.core.intent import alignment, classify, facets, facet_score
 from mempalace_evolve.core.evidence import assess, question
+from mempalace_evolve.core import authority as auth
 
 Record = Mapping[str, object]
 Ranking = Sequence[tuple[str, float]]
@@ -365,6 +366,9 @@ def rerank(
         lexical *= 0.25 + 0.75 * math.sqrt(coverage)
         rrf = _clamp(rank_score / best_fused) if best_fused > 0 else 0.0
         importance, status = _prior(row, historical)
+        trust = auth.rank_adjustment(_metadata(row))
+        if row.get("review") in ("conflict", "disputed"):
+            trust = min(trust, -0.15)
         recent = 0.0
         if latest > 0 and (stamp := _timestamp(row)) > 0:
             recent = math.exp(min(0.0, (stamp - latest) / (86400 * 30)))
@@ -396,6 +400,7 @@ def rerank(
             + 0.04 * (importance - 0.5)
             + 0.06 * recent
             + status
+            + trust
             + role
         )
         features = {
@@ -422,6 +427,7 @@ def rerank(
             "importance": importance,
             "recency": recent,
             "status_adjustment": status,
+            "trust": trust,
             "intent": role,
             "scope": scope,
             "answer_form": form,

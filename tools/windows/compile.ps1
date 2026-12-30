@@ -28,6 +28,7 @@ $desktop = @(
     "/reference:$wpf\PresentationFramework.dll",
     "$PSScriptRoot\Desktop.cs",
     "$PSScriptRoot\Manager.cs",
+    "$PSScriptRoot\Projects.cs",
     "$PSScriptRoot\Graph.cs",
     "$PSScriptRoot\Bridge.cs"
 )

@@ -91,7 +91,20 @@ class AdvancedQuery:
 
             if question(query).current:
                 filters.setdefault("active_only", True)
-        records = eligible(collection, palace.wing, shared=shared, query=query, **filters)
+        from mempalace_evolve.core import authority
+        from mempalace_evolve.workspace import strict_wings
+
+        private = strict_wings(palace.path) if shared else ()
+        records = eligible(
+            collection, palace.wing, shared=shared, private_wings=private, query=query, **filters
+        )
+        records = authority.scoped_candidates(records, query)
+        authority.annotate(records)
+        records = [
+            row
+            for row in records
+            if row["metadata"].get("wing") == palace.wing or row["review"] not in authority.BLOCKED
+        ]
         matches = self.index.rank(
             collection, records, query, limit=limit, threshold=threshold, mode=mode
         )
@@ -113,6 +126,7 @@ class AdvancedQuery:
             hit["id"] = key
             hit["_score"] = match["score"]
             explanation = hit["explanation"]
+            explanation["authority"] = authority.evidence(record)
             explanation["legacy_score"] = explanation["score"]["score"]
             explanation["score"]["score"] = hit["_score"]
             explanation["retrieval"] = match

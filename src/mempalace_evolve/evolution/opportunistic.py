@@ -183,7 +183,9 @@ def evolve_orphan_entities(dry_run: bool = True, *, kg=None) -> dict:
     return {"action": "orphan_cleanup", "removed": removed, "failed": failed}
 
 
-def evolve_stale_decisions(collection, dry_run: bool = True, stale_days: int = 180) -> dict:
+def evolve_stale_decisions(
+    collection, dry_run: bool = True, stale_days: int = 180, *, wing=None
+) -> dict:
     """过时决策标记：decisions room 中超过 stale_days 的 → 标记 stale"""
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=stale_days)
@@ -203,7 +205,9 @@ def evolve_stale_decisions(collection, dry_run: bool = True, stale_days: int = 1
     stale = []
     for i, doc_id in enumerate(decisions["ids"]):
         meta = decisions["metadatas"][i]
-        if meta.get("status") == "stale":
+        if wing is not None and meta.get("wing") != wing:
+            continue
+        if meta.get("status") in ("stale", "superseded") or meta.get("verification") == "confirmed":
             continue
         access_str = meta.get("last_accessed") or meta.get("filed_at", "")
         if not access_str:
@@ -265,11 +269,14 @@ def run_opportunistic_evolve(
         wing=wing,
         invalidate=invalidate,
     )
-    results["candidate_promotion"] = evolve_candidate_promotion(
-        collection, dry_run=dry_run, promote_score=promote_score
+    # A wing-scoped run must not move or share another project's notes.
+    results["candidate_promotion"] = (
+        evolve_candidate_promotion(collection, dry_run=dry_run, promote_score=promote_score)
+        if wing is None
+        else {"action": "candidate_promotion", "promoted": 0, "reason": "explicit_project_sharing"}
     )
     results["orphan_cleanup"] = evolve_orphan_entities(dry_run=dry_run, kg=kg)
     results["stale_decisions"] = evolve_stale_decisions(
-        collection, dry_run=dry_run, stale_days=stale_days
+        collection, dry_run=dry_run, stale_days=stale_days, wing=wing
     )
     return {"success": True, "dry_run": dry_run, "results": results}

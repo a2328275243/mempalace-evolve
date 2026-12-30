@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mempalace-evolve"
-version = "0.5.2"
+version = "0.5.3"
 description = "Self-evolving memory palace for AI agents — persistent memory with automatic learning, knowledge graph, and multi-agent support"
 readme = "README.md"
 license = "MIT"
@@ -73,7 +73,7 @@ include = [
     "/tools/verify_dist.py", "/tools/fetch_zh.py", "/tools/fetch_reranker.py",
     "/examples/**/*.py", "/examples/**/*.md",
     "/benchmarks/*.py", "/benchmarks/memory_cases.txt", "/benchmarks/transfer_cases.txt",
-    "/benchmarks/contrast_cases.txt", "/benchmarks/quality-results.json",
+    "/benchmarks/contrast_cases.txt", "/benchmarks/quality-results.json", "/benchmarks/long-results.json",
     "/benchmarks/*.md", "/benchmarks/results.json", "/benchmarks/comparison.json",
     "/docs/**/*.md", "/docs/examples/*.py", "/docs/windows-*.png", "/docs/architecture.svg",
     "/pyproject.toml", "/README.md", "/README.zh-CN.md", "/CHANGELOG.md",

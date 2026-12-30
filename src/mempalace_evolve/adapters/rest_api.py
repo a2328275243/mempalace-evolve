@@ -69,6 +69,10 @@ def create_app(
         description="Self-evolving memory palace for AI agents",
     )
 
+    from mempalace_evolve.adapters.continuity import register_http
+
+    register_http(app, palace, _write_lock)
+
     # API key middleware
     if api_key:
 

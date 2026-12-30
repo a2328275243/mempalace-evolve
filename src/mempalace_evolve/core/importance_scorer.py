@@ -161,8 +161,10 @@ def score_all_memories(palace) -> dict[str, Any]:
         meta = data["metadatas"][i] if data.get("metadatas") else {}
         content = data["documents"][i]
 
-        recall_count = meta.get("recall_count", 0)
-        cross_wing_hits = meta.get("cross_wing_hits", 0)
+        from mempalace_evolve.core import authority
+
+        recall_count = authority.count(meta, "useful_count")
+        cross_wing_hits = 0
         last_accessed = meta.get("last_accessed")
 
         # Get KG degree for this entity (using content hash as proxy)
@@ -184,9 +186,12 @@ def score_all_memories(palace) -> dict[str, Any]:
         )
 
         # Update metadata with score
+        score = max(0.0, min(1.0, score + authority.rank_adjustment(meta)))
         meta["importance_score"] = round(score, 3)
         try:
-            collection.update(ids=[doc_id], metadatas=[meta])
+            collection.update(
+                ids=[doc_id], metadatas=[{"importance_score": meta["importance_score"]}]
+            )
             scored_count += 1
         except Exception:
             pass

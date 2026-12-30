@@ -26,6 +26,7 @@ except ImportError:  # Python 3.10 compatibility
 
 from mempalace_evolve.advanced_query import AdvancedQuery
 from mempalace_evolve.core.lifecycle import is_expired
+from mempalace_evolve.core import authority as auth
 from mempalace_evolve.models import (
     BatchRememberResult,
     BatchRecallResult,
@@ -230,6 +231,7 @@ class MemPalace:
         ):
             raise ValidationError("Memory tags must be a list of non-empty strings")
 
+        metadata = auth.provenance(metadata)
         # Auto-classify memory type based on room
         mtype = memory_type or _ROOM_TYPE_MAP.get(room, EPISODIC)
 
@@ -237,6 +239,7 @@ class MemPalace:
         collection = self._get_collection()
         content_hash = hashlib.md5(content.encode()).hexdigest()[:12]
         expired_id = None
+        previous = None
         if collection is not None:
             try:
                 existing = collection.get(
@@ -252,9 +255,23 @@ class MemPalace:
                 for key, body, old_meta in zip(
                     existing["ids"], existing["documents"], existing["metadatas"]
                 ):
-                    if body != content:
+                    if body != content or auth.normalize(
+                        old_meta.get("fact_scope", "")
+                    ) != auth.normalize(metadata.get("fact_scope", "")):
+                        continue
+                    if auth.normalize(old_meta.get("fact_key", "")) != auth.normalize(
+                        metadata.get("fact_key", "")
+                    ):
+                        continue
+                    if not is_expired(old_meta) and old_meta.get("status") == "superseded":
+                        previous = key
                         continue
                     if not is_expired(old_meta):
+                        if (
+                            auth.state(metadata) == "confirmed"
+                            and auth.state(old_meta) != "confirmed"
+                        ):
+                            self.feedback(key, "confirm")
                         logger.debug("Dedup hit: %s", key)
                         return key
                     expired_id = key
@@ -264,6 +281,25 @@ class MemPalace:
         if collection is None:
             raise StorageError("Failed to initialize ChromaDB collection")
 
+        if (
+            previous
+            and auth.state(metadata) in ("confirmed", "recorded")
+            and not metadata.get("filed_at")
+        ):
+            from mempalace_evolve.review import active_successor
+
+            with _REVISION_LOCK:
+                current = active_successor(self, previous)
+                if current:
+                    if (
+                        auth.state(current["metadata"]) == "confirmed"
+                        and auth.source(metadata) not in ("user", "user_edit", "note")
+                        and auth.state(metadata) != "confirmed"
+                    ):
+                        return previous
+                    if self.revise(current["id"], content, expected_content=current["content"]):
+                        return current["id"]
+                    raise StorageError("The active version changed during reactivation")
         # Merge memory_type into metadata
         extra_meta = dict(metadata) if metadata else {}
         extra_meta["memory_type"] = mtype
@@ -291,7 +327,12 @@ class MemPalace:
 
         # --- Similarity dedup: check for similar memories BEFORE storing ---
         dedup_threshold = self._scoring_config.get("dedup_threshold", 0.85)
-        if dedup_threshold > 0:
+        if (
+            dedup_threshold > 0
+            and not previous
+            and not metadata.get("fact_scope")
+            and not metadata.get("fact_key")
+        ):
             from mempalace_evolve.core.dedup import check_and_deduplicate
 
             dedup_result = check_and_deduplicate(
@@ -330,6 +371,8 @@ class MemPalace:
         # The same source can supply many different memories. Keep provenance
         # in metadata, separate from the deterministic content-based ID.
         source_key = f"sdk_{content_hash}"
+        if previous or metadata.get("fact_key") or metadata.get("fact_scope"):
+            source_key += "_" + uuid4().hex
         extra_meta["source_file"] = source or source_key
         identity = (room, source_key)
         source_key = _available_sources(collection, self._wing, {identity: content})[identity]
@@ -352,9 +395,10 @@ class MemPalace:
             mtype == SEMANTIC
             and room in ("decisions", "config", "architecture", "preferences", "project")
             and extra_meta.get("status", "active") == "active"
-            and not is_expired(extra_meta)
+            and auth.state(extra_meta) in ("recorded", "confirmed")
+            and not metadata.get("filed_at")
         ):
-            self._handle_contradiction(collection, drawer_id, content, room)
+            self._handle_contradiction(collection, drawer_id, content, room, extra_meta)
         logger.debug("Stored memory %s in %s/%s", drawer_id, self._wing, room)
 
         return drawer_id
@@ -490,32 +534,17 @@ class MemPalace:
             expand_kg=hybrid and mode in ("hybrid", "deep"),
         )
         if output:
-            from mempalace_evolve.core.lifecycle import touch_drawers
+            from mempalace_evolve.workspace import record_use
 
-            collection = self._get_collection()
-            for hit in output:
-                if hit.get("source") == "procedural_global":
-                    self._track_cross_wing_hit(collection, hit["drawer_id"], hit["metadata"])
-            try:
-                touch_drawers(
-                    collection, [hit["drawer_id"] for hit in output if hit.get("drawer_id")]
-                )
-            except Exception as exc:
-                logger.debug("Memory feedback failed (%s)", type(exc).__name__)
+            record_use(
+                self,
+                [
+                    hit["drawer_id"]
+                    for hit in output
+                    if hit.get("drawer_id") and hit.get("metadata", {}).get("wing") == self.wing
+                ],
+            )
         return output
-
-    def _track_cross_wing_hit(self, collection, drawer_id: str, meta: dict):
-        """Track when a memory is recalled from a different wing.
-
-        If a memory gets hit by 3+ different wings, it's universally useful
-        and should be promoted to procedural type (handled by evolve).
-        """
-        try:
-            hits = int(meta.get("cross_wing_hits", 0)) + 1
-            meta["cross_wing_hits"] = hits
-            collection.update(ids=[drawer_id], metadatas=[meta])
-        except Exception as _e:
-            logger.debug("Silent exception", exc_info=_e)
 
     def _compute_recall_score(self, distance: float, meta: dict) -> float:
         """Compute composite recall score: relevance + recency - stale penalty.
@@ -633,7 +662,9 @@ class MemPalace:
             },
         }
 
-    def _handle_contradiction(self, collection, new_id: str, new_content: str, room: str):
+    def _handle_contradiction(
+        self, collection, new_id: str, new_content: str, room: str, new_meta: dict
+    ):
         """Only retire an older fact after its replacement has been stored."""
         from mempalace_evolve.core.revisions import replaces
 
@@ -650,19 +681,28 @@ class MemPalace:
                     or not meta
                     or meta.get("wing") != self._wing
                     or meta.get("room") != room
-                    or meta.get("status") == "superseded"
-                    or is_expired(meta)
+                    or auth.state(meta) not in ("recorded", "confirmed")
+                    or auth.normalize(meta.get("fact_key", ""))
+                    != auth.normalize(new_meta.get("fact_key", ""))
+                    or auth.normalize(meta.get("fact_scope", ""))
+                    != auth.normalize(new_meta.get("fact_scope", ""))
+                    or (
+                        auth.state(meta) == "confirmed"
+                        and auth.state(new_meta) != "confirmed"
+                        and auth.source(new_meta) not in ("user", "user_edit", "note")
+                    )
                     or not replaces(text, new_content)
                 ):
                     continue
+                stamp = auth.now()
+                from .review import remove_derived
+
+                remove_derived(self, [key])
                 collection.update(
-                    ids=[key],
+                    ids=[key, new_id],
                     metadatas=[
-                        {
-                            "status": "superseded",
-                            "superseded_by_id": new_id,
-                            "superseded_at": datetime.now(timezone.utc).isoformat(),
-                        }
+                        auth.retire(new_id, stamp),
+                        {"versioned": True, "valid_from": stamp},
                     ],
                 )
         except Exception as exc:
@@ -739,97 +779,94 @@ class MemPalace:
             )
             stored.append({"id": drawer_id, "type": room, "score": c["score"]})
 
-        # Auto-extract knowledge graph triples from stored content
-        triples = []
-        try:
-            triples = self._extract_triples(candidates)
-            for s, p, o in triples:
-                self.add_fact(s, p, o)
-        except Exception as e:
-            logger.debug("KG triple extraction skipped: %s", e)
-
-        return {"extracted": len(candidates), "stored": stored, "triples": len(triples)}
+        # Do not publish speculative triples from summaries to the shared graph.
+        return {
+            "extracted": len(candidates),
+            "stored": stored,
+            "triples": 0,
+            "pending_triples": len(self._extract_triples(candidates)),
+        }
 
     def context_for(self, query: str, *, limit: int = 10, max_tokens: int = 2000) -> str:
-        """Get relevant context for a new query (for prompt injection).
+        """Select prompt evidence. A continuation request returns this project's handoff."""
+        from mempalace_evolve.focus import plan
 
-        Args:
-            query: The user's new question/message.
-            limit: Max memories to search.
-            max_tokens: Approximate max characters to return (prevents context overflow).
+        return plan(self, query, limit=limit, max_tokens=max_tokens, track=True)["text"]
 
-        Returns:
-            Formatted string ready to inject into system prompt.
-        """
-        from mempalace_evolve.core.evidence import historical
-        from mempalace_evolve.core.retrieval import excerpt
-        from mempalace_evolve.core.lifecycle import touch_drawers
-        from mempalace_evolve.exceptions import ValidationError
+    def preview_context(self, query: str, *, limit: int = 10, max_tokens: int = 2000) -> dict:
+        """Inspect the same evidence without incrementing usage or injection counters."""
+        from mempalace_evolve.focus import plan
 
-        if not isinstance(query, str):
-            raise ValidationError("Context query must be text")
-        if type(limit) is not int or not 1 <= limit <= 100:
-            raise ValidationError("Context limit must be between 1 and 100")
-        if type(max_tokens) is not int or max_tokens < 0:
-            raise ValidationError("Invalid context budget")
-        if not query.strip() or max_tokens == 0:
-            return ""
-        past = historical(query)
-        # Never inject other projects' procedural records or unrelated graph
-        # neighbors automatically. Explicit recall still supports both.
-        results = self.advanced_query.rank(
-            query,
-            mode="hybrid",
-            limit=max(12, limit),
-            threshold=0.8,
-            shared=False,
-            active_only=not past,
-        )
-        lines, used = [], []
-        space = max_tokens
-        for position, result in enumerate(results):
-            evidence = result["explanation"]["retrieval"]
-            reason = evidence["context_reason"]
-            # A paraphrase may share only the project title. Retain a close
-            # lead as an explicitly unconfirmed clue, never as a direct fact.
-            features = evidence.get("features", {})
-            related = (
-                reason == "topic_only"
-                and position < 2
-                and evidence.get("model", "").startswith("bge-")
-                and features.get("cosine", 0) >= (0.70 if features.get("answer_form") else 0.60)
-            )
-            if reason != "matched" and not related:
-                continue
-            meta = result["metadata"]
-            room = meta.get("room") or "general"
-            state = meta.get("status")
-            label = f"[{state}] " if state in ("superseded", "stale") else ""
-            if related:
-                label += "[相关线索，不能据此确认答案] "
-            text = result["content"]
-            part = excerpt(text, evidence)
-            if span := evidence.get("passage"):
-                part = ("…" if span[0] else "") + part + ("…" if span[1] < len(text) else "")
-            elif len(part) > 500:
-                part = part[:499] + "…"
-            line = f"- [{room}] {label}{part}"
-            # Do not truncate a key qualification just to fill the context.
-            cost = len(line) + bool(lines)
-            if cost > space:
-                continue
-            lines.append(line)
-            if not related:
-                used.append(result["drawer_id"])
-            space -= cost
-            if len(lines) == limit:
-                break
-        if used:
-            try:
-                touch_drawers(self._get_collection(), used)
-            except Exception as exc:
-                logger.debug("Context feedback failed (%s)", type(exc).__name__)
-        return "\n".join(lines)
+        return plan(self, query, limit=limit, max_tokens=max_tokens)
+
+    def resume_project(self, *, max_tokens: int = 3000) -> dict:
+        """Reconstruct this wing's live state and explicitly saved handoff."""
+        from mempalace_evolve.workspace import resume
+
+        return resume(self, budget=max_tokens, track=True)
+
+    def save_checkpoint(
+        self, fields: dict, *, expected_revision: str = "", origin: str = "user"
+    ) -> dict:
+        """Save a whole handoff. To update, send the revision from resume_project()."""
+        from mempalace_evolve.workspace import checkpoint
+
+        return checkpoint(self, fields, expected_revision=expected_revision, origin=origin)
+
+    def review_queue(self) -> dict:
+        """List unresolved values, unconfirmed inferences and rejected notes."""
+        from mempalace_evolve.review import pending
+
+        return pending(self)
+
+    def resolve_conflict(self, conflict_id: str, selected_id: str) -> dict:
+        """Confirm one current version, retaining the others in version history."""
+        from mempalace_evolve.review import resolve
+
+        with _REVISION_LOCK:
+            return resolve(self, conflict_id, selected_id)
+
+    def version_history(self, drawer_id: str) -> dict:
+        """Show effective intervals, including prior editions saved by revise()."""
+        from mempalace_evolve.review import history
+
+        return history(self, drawer_id)
+
+    def restore_version(self, drawer_id: str, version_id: str, *, expected_revision: str) -> dict:
+        """Restore as a new revision only if the chain is unchanged."""
+        from mempalace_evolve.review import restore
+
+        with _REVISION_LOCK:
+            return restore(self, drawer_id, version_id, expected_revision)
+
+    def memory_info(self, drawer_id: str) -> dict:
+        """Inspect source, verification and feedback independently of search score."""
+        from mempalace_evolve.review import info
+
+        return info(self, drawer_id)
+
+    def feedback(
+        self, drawer_id: str, action: str, *, expected_revision: str | None = None
+    ) -> dict:
+        """Record explicit useful, confirm or reject feedback."""
+        from mempalace_evolve.review import feedback
+
+        with _REVISION_LOCK:
+            return feedback(self, drawer_id, action, expected_revision)
+
+    def configure_project(self, *, strict: bool) -> dict:
+        """Choose a separate graph and disable sharing both ways for this wing."""
+        from mempalace_evolve.workspace import configure
+
+        with _REVISION_LOCK:
+            return configure(self, self.wing, strict=strict)
+
+    def set_sharing(self, drawer_id: str, policy: str) -> dict:
+        """Set this local note to private, shared or inherit."""
+        from mempalace_evolve.review import share
+
+        with _REVISION_LOCK:
+            return share(self, drawer_id, policy)
 
     def export(self, format: str = "json", output: str | None = None):
         """Export all memories to JSON or Markdown.
@@ -1441,10 +1478,16 @@ class MemPalace:
     @property
     def _kg_store(self):
         """Lazily-loaded knowledge graph. Cached after first access."""
-        if self._kg is None:
+        from mempalace_evolve.workspace import graph_path
+
+        path = graph_path(self)
+        if self._kg is None or getattr(self, "_graph_path", path) != path:
             from mempalace_evolve.core.knowledge_graph import KnowledgeGraph
 
-            self._kg = KnowledgeGraph(str(self._path / "knowledge_graph.sqlite3"))
+            if self._kg is not None:
+                self._kg.close()
+            self._kg = KnowledgeGraph(str(path))
+            self._graph_path = path
         return self._kg
 
     def _get_kg(self):
@@ -1532,7 +1575,7 @@ class MemPalace:
             if not content_text.strip():
                 continue
             room = str(mem.get("room", "general"))
-            meta = dict(mem.get("metadata") or {})
+            meta = auth.provenance(mem.get("metadata"))
             source = str(mem.get("source", ""))
 
             mtype = meta.get("memory_type") or _ROOM_TYPE_MAP.get(room, EPISODIC)
@@ -1551,6 +1594,8 @@ class MemPalace:
             content_hash = hashlib.md5(content_text.encode()).hexdigest()[:12]
             hashes.add(content_hash)
             source_key = f"sdk_{content_hash}"
+            if meta.get("fact_scope") or meta.get("fact_key"):
+                source_key += "_" + auth.digest(auth.identity(room, content_text, meta))[:24]
             meta["source_file"] = source or source_key
 
             drawers.append(
@@ -1577,25 +1622,27 @@ class MemPalace:
         except Exception as exc:
             raise StorageError("Could not check for existing memories") from exc
         existing = {
-            (meta.get("room", "general"), text): doc_id
+            auth.identity(meta.get("room", "general"), text, meta): doc_id
             for doc_id, meta, text in zip(found["ids"], found["metadatas"], found["documents"])
             if not is_expired(meta)
         }
-        pending = [d for d in drawers if (d["room"], d["content"]) not in existing]
+
+        def identity(d):
+            return auth.identity(d["room"], d["content"], d["extra_meta"])
+
+        pending = [d for d in drawers if identity(d) not in existing]
         sources = _available_sources(
             collection, self._wing, {(d["room"], d["source_file"]): d["content"] for d in pending}
         )
         for d in pending:
             d["source_file"] = sources[d["room"], d["source_file"]]
-            existing[d["room"], d["content"]] = _make_drawer_id(
-                self._wing, d["room"], d["source_file"], 0
-            )
+            existing[identity(d)] = _make_drawer_id(self._wing, d["room"], d["source_file"], 0)
         added, _ = batch_add_drawers(collection, pending)
         return BatchRememberResult(
             total=len(memories),
             stored=added,
             duplicates=len(drawers) - added,
-            ids=[existing[d["room"], d["content"]] for d in drawers],
+            ids=[existing[identity(d)] for d in drawers],
         )
 
     def batch_forget(self, drawer_ids) -> BatchForgetResult:
@@ -1616,7 +1663,10 @@ class MemPalace:
                 from mempalace_evolve.desktop import DesktopStore
                 from mempalace_evolve.library import forgetting
 
+                from .review import remove_derived
+
                 with forgetting(DesktopStore(self), found):
+                    remove_derived(self, found)
                     clear_legacy_previews(collection, self._wing, selected)
                     collection.delete(ids=found)
                 self.advanced_query.index.invalidate(found)

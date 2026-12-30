@@ -82,8 +82,22 @@
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel>
+     <Button Name="ProjectsButton" Style="{StaticResource Nav}" AutomationProperties.Name="项目管理" Height="54" Margin="0,0,0,9" Background="#20484B" ToolTip="创建、切换项目或设置严格隔离">
+      <DockPanel><Path Data="M1 3 L7 3 9 5 18 5 18 16 1 16 Z M1 8 H18" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round" Width="20" Height="19" Margin="0,0,10,0" VerticalAlignment="Center"/>
+       <TextBlock DockPanel.Dock="Right" Style="{StaticResource Glyph}" FontSize="11" Text="&#xE76C;" Margin="6,0,0,0"/>
+       <StackPanel VerticalAlignment="Center"><TextBlock FontSize="11" Foreground="#ABD1CA" Text="当前项目" Name="ProjectScope"/>
+        <TextBlock MaxWidth="108" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" FontWeight="SemiBold" Text="全局" Name="ActiveProject"/>
+       </StackPanel>
+      </DockPanel>
+     </Button>
      <Button Name="HomeButton" Style="{StaticResource Nav}" AutomationProperties.Name="数据总览">
       <DockPanel><TextBlock Style="{StaticResource Glyph}" Margin="0,0,13,0" Text="&#xE80F;"/><TextBlock Text="数据总览" VerticalAlignment="Center"/></DockPanel>
+     </Button>
+     <Button Name="HandoffButton" Style="{StaticResource Nav}" AutomationProperties.Name="项目交接">
+      <DockPanel><TextBlock Style="{StaticResource Glyph}" Margin="0,0,13,0" Text="&#xE8DE;"/><TextBlock Text="项目交接" VerticalAlignment="Center"/></DockPanel>
+     </Button>
+     <Button Name="ReviewButton" Style="{StaticResource Nav}" AutomationProperties.Name="待确认">
+      <DockPanel><TextBlock Style="{StaticResource Glyph}" Margin="0,0,13,0" Text="&#xE9D5;"/><TextBlock Text="待确认" VerticalAlignment="Center"/></DockPanel>
      </Button>
      <Button Name="AllButton" Style="{StaticResource Nav}" AutomationProperties.Name="全部记忆">
       <DockPanel><TextBlock Style="{StaticResource Glyph}" Margin="0,0,13,0" Text="&#xE8F1;"/><TextBlock DockPanel.Dock="Right" Name="AllCount" FontSize="12" Opacity="0.85" VerticalAlignment="Center"/><TextBlock Text="全部记忆" VerticalAlignment="Center"/></DockPanel>
@@ -122,7 +136,7 @@
      </Button>
      <Border Background="#284B4F" Height="1" Margin="10,11,10,16"/>
      <DockPanel Margin="13,0,11,0"><Ellipse Name="StatusDot" Fill="#F2A341" Width="8" Height="8" Margin="0,0,8,0"/>
-      <TextBlock DockPanel.Dock="Right" Foreground="#92B6B6" Text="v0.5.2" FontSize="12"/>
+      <TextBlock DockPanel.Dock="Right" Foreground="#92B6B6" Text="v0.5.3" FontSize="12"/>
       <TextBlock Name="StatusLabel" FontSize="12" Foreground="#BDDBD9" Text="连接中"/>
      </DockPanel>
     </StackPanel>
@@ -200,6 +214,10 @@
             <TextBlock Name="MatchScores" Style="{StaticResource Sub}" Margin="0,5,0,0"/>
            </StackPanel>
           </Border>
+          <DockPanel Margin="0,0,0,13">
+           <Button Name="InsightButton" DockPanel.Dock="Right" Content="版本与反馈" ToolTip="版本链、纠错反馈、共享和移动" Style="{StaticResource Outlined}" Padding="11,0" Height="31" FontSize="13"/>
+           <TextBlock Name="EvidenceLabel" FontSize="13" Foreground="#497373" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+          </DockPanel>
           <TextBlock Name="DetailContent" TextWrapping="Wrap" LineHeight="29" FontSize="17" Foreground="#142B2A"/>
           <WrapPanel Name="TagList" Margin="0,18,0,0"/>
          </StackPanel>

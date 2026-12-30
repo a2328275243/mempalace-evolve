@@ -2,6 +2,16 @@
 
 All notable changes to MemPalace Evolve will be documented in this file.
 
+## [0.5.3] - 2026-12-30
+
+- Restore earlier decisions as new revisions and track when each version applied.
+- Compare scoped facts, settle disagreements using a revision token and keep guesses pending until confirmation.
+- Separate explicit feedback from search exposure, label uncertain leads and keep withdrawn evidence out of automatic handoffs.
+- Save and resume structured project state in the desktop, SDK, MCP and REST adapters.
+- Create, switch and isolate projects. Move linked versions together and control per-note sharing.
+- Preserve project graphs and revision metadata in full backups.
+- Add offline evaluations spanning 100 restarts, 1,000 edits, 10,000 notes and paired context checks. No new model weights.
+
 ## [0.5.2] - 2026-12-29
 
 - Keep near-duplicate writes with materially different wording, including changed permissions, dates and environments. Restrict automatic supersession to explicit changes and tightly matched settings.

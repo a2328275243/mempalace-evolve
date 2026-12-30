@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import sys
 import tempfile
 from collections import Counter
@@ -14,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from mempalace_evolve.core.lifecycle import is_expired
+from mempalace_evolve.core import authority as auth
 from mempalace_evolve.sdk import EPISODIC, _ROOM_TYPE_MAP, MemPalace
 
 
@@ -44,6 +46,10 @@ def _item(key: str, content: str, meta: dict, *, version=True) -> dict:
         "tags": _tags(meta.get("tags") or ""),
         "favorite": meta.get("favorite") is True,
         "status": meta.get("status", "active"),
+        "source_type": auth.source(meta),
+        "fact_scope": meta.get("fact_scope", ""),
+        "verification": auth.state(meta),
+        "share_policy": meta.get("share_policy", "inherit"),
         "created": created,
         "updated": str(meta.get("updated_at") or created),
     }
@@ -61,7 +67,17 @@ def _matches(item: dict, query: str) -> bool:
 
 def _edit_version(item: dict) -> str:
     """Only user-visible fields participate. A recall counter is not an edit."""
-    fields = ("id", "content", "room", "tags", "favorite", "status", "updated")
+    fields = (
+        "id",
+        "content",
+        "room",
+        "tags",
+        "favorite",
+        "status",
+        "updated",
+        "verification",
+        "share_policy",
+    )
     data = json.dumps([item[name] for name in fields], ensure_ascii=False)
     return hashlib.sha256(data.encode()).hexdigest()
 
@@ -159,11 +175,15 @@ class DesktopStore:
                     if row["status"] not in {"superseded", "stale"}
                     and row["metadata"].get("stale") is not True
                 ]
+            rows = auth.scoped_candidates(rows, query)
+            auth.annotate(rows)
+            rows = [r for r in rows if r["review"] != "rejected"]
+            flags = {r["id"]: r["review"] for r in rows}
             hits = self.palace.advanced_query.index.rank(
                 self.collection, rows, query, mode=mode, limit=len(rows)
             )
             candidates = [lookup[hit["id"]] for hit in hits]
-            evidence = {hit["id"]: hit for hit in hits}
+            evidence = {hit["id"]: dict(hit, review=flags[hit["id"]]) for hit in hits}
         elif query:
             candidates = [i for i in candidates if _matches(i, query)]
         visible = candidates[offset : offset + limit]
@@ -189,6 +209,8 @@ class DesktopStore:
         _validate(text, room)
         room = room.strip()
         before = self._get(key) if key else None
+        if before and before[2].get("status") == "superseded":
+            raise DesktopError("该版本已被替代。请在“版本与反馈”中选择恢复为新版本。")
         if before and "expected_content" in request and request["expected_content"] != before[1]:
             raise DesktopError("记忆已经改变，请刷新后再编辑。")
         if (
@@ -198,11 +220,9 @@ class DesktopStore:
         ):
             raise DesktopError("另一客户端已更新这条记忆。请先复制草稿，再刷新并合并修改。")
         meta = before[2] if before else {}
-        if any(
-            doc_id != key and content == text and old.get("room") == room
-            for doc_id, content, old in self._records()
-        ):
-            raise DesktopError("此分类已有相同内容的记忆。")
+        from .library import _unique
+
+        _unique(self, text, room, key or None)
         if "favorite" in request and not isinstance(request["favorite"], bool):
             raise DesktopError("收藏状态无效。")
         if "tags" in request:
@@ -214,17 +234,32 @@ class DesktopStore:
         _prepare(text, room, self.wing, meta)
         meta["updated_at"] = _now()
         if before and before[1] != text:
-            meta["last_accessed"] = meta["updated_at"]
+            auth.correct_metadata(meta)
+            meta["change_reason"] = "更正"
+        if not before:
+            meta.update(
+                source_type="user",
+                verification="confirmed",
+                user_confirmed=True,
+                last_verified_at=meta["updated_at"],
+                valid_from=meta["updated_at"],
+            )
         if key:
             from mempalace_evolve.library import editing
 
             with editing(self, key, text, meta):
+                if before[1] != text:
+                    from .review import remove_derived
+
+                    remove_derived(self.palace, [key])
                 self.collection.update(ids=[key], documents=[text], metadatas=[meta])
             self.palace.advanced_query.index.invalidate([key])
         else:
             # Stable IDs allow edits followed by re-adding the original text.
             key = f"drawer_desktop_{uuid4().hex}"
             self.collection.add(ids=[key], documents=[text], metadatas=[meta])
+            if room in auth.FACT_ROOMS:
+                self.palace._handle_contradiction(self.collection, key, text, room, meta)
         return {"item": _item(*self._get(key))}
 
     def _export(self, path: Path) -> dict:
@@ -285,7 +320,11 @@ class DesktopStore:
         """Execute one request. Validation failures are handled by the pipe boundary."""
         from mempalace_evolve import library
 
+        from . import project_ui
+
         op = request.get("op")
+        if op in project_ui.COMMANDS:
+            return project_ui.dispatch(self, request)
         if op == "clear_vector_cache":
             try:
                 removed = self.palace.advanced_query.index.clear_cache(strict=True)
@@ -409,7 +448,15 @@ def main() -> None:
                     else:
                         if client is None:
                             client = DesktopClient()
+                            if client.wing == "global":
+                                from mempalace_evolve.workspace import selected
+
+                                client.wing = selected(client.path)
+                                os.environ["MEMPALACE_WING"] = client.wing
                         result = client.dispatch(request)
+                        if request.get("op") in {"project_create", "project_switch"}:
+                            client.wing = result["wing"]
+                            os.environ["MEMPALACE_WING"] = client.wing
                     response = {"ok": True, **result}
                 except (DesktopError, WorkerError) as exc:
                     response = {"ok": False, "error": str(exc)}

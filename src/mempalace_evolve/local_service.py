@@ -25,7 +25,8 @@ _METHODS = frozenset(
     "query_entity query_entity_v2 query_path add_fact get_due_for_review mark_reviewed "
     "snooze_memory score_memories top_memories find_similar purge_expired "
     "compress_old_memories consolidate count_memories list_rooms count_triples "
-    "evolve digest export".split()
+    "evolve digest export preview_context resume_project save_checkpoint review_queue "
+    "resolve_conflict version_history restore_version memory_info feedback".split()
 )
 _MAX_MESSAGE = 64 * 1024 * 1024
 _READY = b"mempalace/1"
@@ -162,7 +163,10 @@ class DesktopClient:
         return response["result"]
 
     def dispatch(self, request: dict) -> dict:
-        return self._call({"desktop": request})
+        data = self._call({"desktop": request})
+        if request.get("op") in ("project_switch", "project_create"):
+            self.wing = data["wing"]
+        return data
 
     def __getattr__(self, method):
         if method not in _METHODS:
@@ -229,7 +233,19 @@ class _Owner:
                 self.close()
                 fn = backup_full if op == "backup_full" else restore_full
                 return fn(self.root, command.get("path"))
+            from .project_ui import MUTATIONS
+
             result = DesktopStore(palace).dispatch(command)
+            if op in MUTATIONS or op in (
+                "save",
+                "delete",
+                "favorite",
+                "revert",
+                "restore",
+                "import",
+                "import_documents",
+            ):
+                self.revision += 1
             if op in ("list", "dashboard"):
                 result["revision"] = self.revision
             return result
@@ -242,6 +258,10 @@ class _Owner:
         if method in {
             "remember",
             "revise",
+            "save_checkpoint",
+            "resolve_conflict",
+            "restore_version",
+            "feedback",
             "batch_remember",
             "forget",
             "batch_forget",

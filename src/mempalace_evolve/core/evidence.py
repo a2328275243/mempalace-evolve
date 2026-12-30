@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 _OLD_QUERY = re.compile(
-    r"以前|原先|原来|上一版|上个版本|旧版|历史|最初|一开始|起初|当初|曾经|旧的|之前的|改动前|过去的"
+    r"以前|原先|原来|上一版|上一?个版本|旧版|历史|最初|一开始|起初|当初|曾经|旧的|之前的|改动前|过去的"
     r"|\b(?:original(?:ly)?|old|previous(?:ly)?|formerly|historical)\b",
     re.I,
 )
