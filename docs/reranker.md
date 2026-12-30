@@ -4,11 +4,11 @@
 
 ## 启用
 
-Windows v0.5.2 完整版的安装包和免安装包均内置模型。Lite 省去这个模型，桌面隐藏深度选项，接口调用会回退到智能混合。通过源码运行时，可在仓库根目录使用以下命令单独准备模型。只有第一条命令需要联网，应用运行时不会自动下载重排模型或向模型提供方发送记忆。
+Windows v0.5.3 完整版的安装包和免安装包均内置模型。Lite 省去这个模型，桌面隐藏深度选项，接口调用会回退到智能混合。通过源码运行时，可在仓库根目录使用以下命令单独准备模型。只有第一条命令需要联网，应用运行时不会自动下载重排模型或向模型提供方发送记忆。
 
 ```sh
-python tools/fetch_reranker.py --output package/v0.5.2/ce-model
-python tools/fetch_reranker.py --output package/v0.5.2/ce-model --verify-only
+python tools/fetch_reranker.py --output package/v0.5.3/ce-model
+python tools/fetch_reranker.py --output package/v0.5.3/ce-model --verify-only
 ```
 
 启动客户端前，设置 `MEMPALACE_RERANKER_DIR` 指向该目录。中文语义召回模型独立配置，详见 [BGE 模型说明](chinese-model.md)。
@@ -16,13 +16,13 @@ python tools/fetch_reranker.py --output package/v0.5.2/ce-model --verify-only
 PowerShell
 
 ```powershell
-$env:MEMPALACE_RERANKER_DIR = (Resolve-Path package/v0.5.2/ce-model).Path
+$env:MEMPALACE_RERANKER_DIR = (Resolve-Path package/v0.5.3/ce-model).Path
 ```
 
 Bash
 
 ```sh
-export MEMPALACE_RERANKER_DIR="$PWD/package/v0.5.2/ce-model"
+export MEMPALACE_RERANKER_DIR="$PWD/package/v0.5.3/ce-model"
 ```
 
 退出仍在使用旧环境的客户端，等待原共享服务关闭，再重新启动。未配置重排目录、摘要验证失败、显式设置 `MEMPALACE_EMBEDDING_BACKEND=hash` 或运行时推理失败时，深度模式保留混合检索的顺序。

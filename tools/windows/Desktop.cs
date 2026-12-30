@@ -113,6 +113,7 @@ internal sealed partial class DesktopApp {
         View.Loaded += delegate { OpenFeature("Home"); };
         View.Closing += (s,e) => {
             if (busy) { Toast("操作正在进行，请稍后关闭。"); e.Cancel = true; }
+            else if(!LeaveHandoff()) e.Cancel=true;
             else if (editing && !MayDiscard()) e.Cancel = true;
         };
         View.Closed += delegate {
@@ -170,7 +171,7 @@ internal sealed partial class DesktopApp {
         Btn("McpButton").Click += delegate {
             var config = new { mcpServers = new { mempalace = new {
                 command = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "MemPalace-CLI.exe"), args = new[] {"mcp"},
-                env = new { MEMPALACE_PATH = Launcher.DataDirectory, MEMPALACE_WING = Launcher.Wing }
+                env = new { MEMPALACE_PATH = Launcher.DataDirectory, MEMPALACE_WING = projectName }
             } } };
             Copy(new JavaScriptSerializer().Serialize(config));
         };
@@ -274,6 +275,7 @@ internal sealed partial class DesktopApp {
         searchTimer.Stop();
     }
     private void Browse(string category, bool favorites) {
+        if(!LeaveHandoff())return;
         SwitchPage("");
         ResetFilter(category, favorites); Reload();
     }
@@ -401,10 +403,13 @@ internal sealed partial class DesktopApp {
         Show("Detail", item != null && !editing);
         if (item == null) return;
         Label("DetailContent").Text = Str(item,"content");
+        Label("EvidenceLabel").Text = SourceLabel(Str(item,"source_type"))+" · "+TrustLabel(Str(item,"verification"))+
+            (Str(item,"fact_scope")==""?"":" · "+Str(item,"fact_scope"));
         var signal=evidence.ContainsKey(selected) ? evidence[selected] as Map : null;
         Show("MatchInfo",signal!=null);
         if(signal!=null) {
             var sources = new List<string>();
+            if(Str(signal,"review")=="conflict" || Str(signal,"review")=="disputed") sources.Add("存在冲突，需核实");
             string model=Str(signal,"model");
             if(signal["dense_rank"]!=null)
                 sources.Add((model.StartsWith("bge-") ? "中文 BGE" : model=="hash" ? "哈希向量" : "MiniLM")+" 第 "+signal["dense_rank"]+" 名");
@@ -469,6 +474,11 @@ internal sealed partial class DesktopApp {
         return Draft() == original || Confirm("这条记忆尚未保存。确定要放弃更改吗？");
     }
     private void Edit(Map item) {
+        if (item!=null && Str(item,"status")=="superseded") {
+            historyItem=item;
+            OpenFeature("Insight");
+            return;
+        }
         searchTimer.Stop();
         editId = Str(item,"id");
         editVersion = Str(item,"edit_version");
@@ -574,7 +584,7 @@ internal sealed partial class DesktopApp {
         Label("DialogTitle").Text = backup ? "备份与恢复" : "设置与帮助";
         Label("DataPath").Text = Launcher.DataDirectory;
         Label("DataPath").ToolTip = Launcher.DataDirectory;
-        Label("WingLabel").Text = "当前分组  " + Launcher.Wing;
+        Label("WingLabel").Text = "当前分组  " + projectName;
         Show("Overlay", true); Controls(); Btn("CloseOverlay").Focus();
         if (!backup) {
             Label("ServiceLabel").Text = "正在检查服务…";

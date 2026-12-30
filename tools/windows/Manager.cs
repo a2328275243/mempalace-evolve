@@ -23,6 +23,7 @@ internal sealed partial class DesktopApp {
     private string[] pendingFiles = new string[0];
     private string importRoom = "文档";
     private readonly Dictionary<string,string> headings = new Dictionary<string,string> {
+        {"Projects","项目管理"},{"Handoff","项目交接"},{"Review","待确认"},{"Insight","版本与反馈"},
         {"Home","数据总览"},{"Documents","导入文档"},{"Graph","知识图谱"},
         {"Evolution","记忆进化"},{"Clients","AI 客户端"},{"Trash","回收站"},{"History","历史版本"}
     };
@@ -126,11 +127,12 @@ internal sealed partial class DesktopApp {
         };
         View.Closed+=delegate {watch.Stop();};
         watch.Start();
-        foreach (string key in headings.Keys.Where(k=>k!="History")) {
+        foreach (string key in headings.Keys.Where(k=>k!="History" && k!="Insight")) {
             string target=key;
             Btn(key+"Button").Click+=delegate { OpenFeature(target); };
         }
         Btn("HeaderImport").Click+=delegate { OpenFeature("Documents"); };
+        Btn("InsightButton").Click+=delegate { if(current!=null) { historyItem=current; OpenFeature("Insight"); } };
         Btn("HistoryButton").Click+=delegate {
             if(current==null) return;
             historyItem=current; OpenFeature("History");
@@ -161,12 +163,13 @@ internal sealed partial class DesktopApp {
         if(library) Element<ContentControl>("FeatureHost").Content=null;
         Paint(Btn("AllButton"),library && !starred && room=="");
         Paint(Btn("FavoritesButton"),library && starred);
-        foreach(string key in headings.Keys.Where(k=>k!="History")) Paint(Btn(key+"Button"),name==key);
+        foreach(string key in headings.Keys.Where(k=>k!="History" && k!="Insight")) Paint(Btn(key+"Button"),name==key);
     }
     private void RefreshCurrent() {
         if(page=="") Reload(); else OpenFeature(page);
     }
     private void NewNote() {
+        if(!LeaveHandoff()) return;
         if(page!="") {
             ResetFilter("",false); SwitchPage("");
             current=null; selected=""; rows.Clear(); Element<StackPanel>("Notes").Children.Clear();
@@ -182,12 +185,16 @@ internal sealed partial class DesktopApp {
         });
     }
     private async void OpenFeature(string name) {
-        if(busy || editing) return;
+        if(busy || editing || !LeaveHandoff()) return;
         SwitchPage(name);
         Present(Caption("正在读取本机数据…"));
         await Execute("加载"+headings[name],async ()=>{ await DrawPage(name); });
     }
     private async Task DrawPage(string name) {
+        if(name=="Projects") ProjectList(await db.Send(new {op="projects"}));
+        if(name=="Handoff") Handoff(await db.Send(new {op="resume"}));
+        if(name=="Review") ReviewPage(await db.Send(new {op="review_queue"}));
+        if(name=="Insight") Insight(await db.Send(new {op="version_chain",id=Str(historyItem,"id")},180));
         if(name=="Home") Dashboard(await db.Send(new {op="dashboard"}));
         if(name=="Trash") ArchivePage(await db.Send(new {op="list_trash"}),false);
         if(name=="History") ArchivePage(await db.Send(new {op="history",id=Str(historyItem,"id")}),true);
@@ -213,6 +220,7 @@ internal sealed partial class DesktopApp {
     }
 
     private void UpdateCounters(Map d) {
+        ProjectLabel(d);
         count=Convert.ToInt32(d["count"]);
         Label("AllCount").Text=count.ToString();
         Label("CountLabel").Text=count.ToString();

@@ -46,6 +46,12 @@ internal static class Smoke {
         return Find<TextBlock>(Control<ContentControl>("FeatureHost"),w=>w.Text.Contains(text))!=null;
     }
     private static async Task ManagementPages() {
+        await Invoke("InsightButton");
+        await Until("timeline and provenance",()=>Ready("NewButton") && Contains(First) && Widget<Button>("MarkUseful")!=null);
+        Widget<Button>("MarkUseful").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("feedback applied",()=>Ready("NewButton") && Contains("有用反馈"));
+        await Invoke("AllButton");
+        await Until("return to edited note",()=>Ready("NewButton") && Detail(Edited));
         await Invoke("HistoryButton");
         await Until("old version visible",()=>Ready("NewButton") && Contains(First));
         await Invoke("EvolutionButton");
@@ -68,6 +74,27 @@ internal static class Smoke {
         await Until("document queue",()=>Ready("NewButton") && Widget<Button>("PickDocuments")!=null);
         await Invoke("HomeButton");
         await Until("dashboard totals",()=>Ready("NewButton") && Count(2) && Contains("分类分布") && Contains("近 7 天趋势"));
+        await Invoke("HandoffButton");
+        await Until("handoff editor",()=>Ready("NewButton") && Widget<TextBox>("State_goal")!=null);
+        Widget<TextBox>("State_goal").Text="核对年度订单";
+        Widget<TextBox>("State_next_steps").Text="复查第二批";
+        Widget<Button>("SaveHandoff").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("handoff saved",()=>Ready("NewButton") && Contains("复查第二批"));
+        Widget<Button>("PreviewContext").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("resume preview",()=>Ready("NewButton") && Contains("核对年度订单"));
+        await Invoke("ReviewButton");
+        await Until("review queue",()=>Ready("NewButton") && Contains("逐条核对记忆"));
+        await Invoke("ProjectsButton");
+        await Until("project editor",()=>Ready("NewButton") && Widget<TextBox>("NewProjectName")!=null);
+        Widget<TextBox>("NewProjectName").Text="独立演示组";
+        Widget<Button>("CreateProject").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("empty private project",()=>Ready("NewButton") && Count(0) && Control<TextBlock>("ProjectScope").Text.Contains("隔离"));
+        await Invoke("HandoffButton");
+        await Until("private handoff",()=>Ready("NewButton") && Widget<TextBox>("State_goal")!=null && !Contains("核对年度订单"));
+        await Invoke("ProjectsButton");
+        await Until("project list",()=>Ready("NewButton") && Widget<TextBox>("NewProjectName")!=null);
+        Find<Button>(Control<ContentControl>("FeatureHost"),b=>Equals(b.Tag,"desktop-test")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until("project switched back",()=>Ready("NewButton") && Count(2));
     }
 
     private static bool Detail(string content) {

@@ -28,9 +28,16 @@ _MANIFEST = "snapshot.json"
 _CHUNK = 1024 * 1024
 
 
+_PRIVATE_GRAPH = re.compile(r"project-graph-[a-f0-9]{64}\.sqlite3")
+
+
+def _database(name):
+    return name in _DB or bool(_PRIVATE_GRAPH.fullmatch(name))
+
+
 def _managed(name: str) -> bool:
     # Do not unpack arbitrary paths, absolute names, symlinks or other user files.
-    return name in _DB or name in _CONFIG or bool(_INDEX.fullmatch(name))
+    return _database(name) or name in _CONFIG or bool(_INDEX.fullmatch(name))
 
 
 def _checked(root: Path, name: str) -> Path:
@@ -46,11 +53,14 @@ def _checked(root: Path, name: str) -> Path:
 
 
 def _files(root: Path, *, sidecars=False):
-    for name in sorted(_DB | _CONFIG):
+    graphs = {
+        p.name for p in root.glob("project-graph-*.sqlite3") if _PRIVATE_GRAPH.fullmatch(p.name)
+    }
+    for name in sorted(_DB | _CONFIG | graphs):
         path = _checked(root, name)
         if path.is_file():
             yield name
-        if sidecars and name in _DB:
+        if sidecars and _database(name):
             for suffix in ("-wal", "-shm", "-journal"):
                 if _checked(root, name + suffix).is_file():
                     yield name + suffix
@@ -86,7 +96,7 @@ def _snapshot(root: Path, target: Path) -> None:
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
             for name in _files(root):
                 src = root / name
-                if name in _DB:
+                if _database(name):
                     # SQLite backup includes committed WAL pages but no transient lock files.
                     out = temp / src.name
                     with (
@@ -134,7 +144,7 @@ def _verify_and_unpack(path: Path, stage: Path) -> None:
             with z.open(name) as member, target.open("xb") as out:
                 if _transfer(member, out) != expected:
                     raise DesktopError("备份文件校验失败，当前数据未更改。")
-            if name in _DB:
+            if _database(name):
                 with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
                     if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
                         raise DesktopError("备份中的数据库不完整。")
@@ -142,7 +152,7 @@ def _verify_and_unpack(path: Path, stage: Path) -> None:
                         "collections"
                         if name == "palace/chroma.sqlite3"
                         else "triples"
-                        if name == "knowledge_graph.sqlite3"
+                        if name == "knowledge_graph.sqlite3" or _PRIVATE_GRAPH.fullmatch(name)
                         else None
                     )
                     if (
@@ -227,6 +237,15 @@ def restore_full(root: Path, path: str) -> dict:
             stage.mkdir()
             _verify_and_unpack(source, stage)
             _probe(stage)
+            # Any open pre-restore edit must refetch the restored handoff.
+            library = stage / "library.sqlite3"
+            if library.is_file():
+                with closing(sqlite3.connect(library)) as db:
+                    if db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoints'"
+                    ).fetchone():
+                        db.execute("UPDATE checkpoints SET revision=lower(hex(randomblob(16)))")
+                        db.commit()
             _snapshot(root, safety)
             _swap(root, stage, Path(scratch) / "previous")
             # Never transport derived vector data across a library restore.

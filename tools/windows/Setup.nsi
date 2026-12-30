@@ -49,6 +49,16 @@ Section "MemPalace"
   IfErrors install
     Goto done
   install:
+  ; Both editions shipped in 0.5.2. Only remove that version's known metadata.
+  !define V052INFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.5.2.dist-info"
+  Delete "${V052INFO}\entry_points.txt"
+  Delete "${V052INFO}\METADATA"
+  Delete "${V052INFO}\RECORD"
+  Delete "${V052INFO}\WHEEL"
+  Delete "${V052INFO}\licenses\LICENSE"
+  RMDir "${V052INFO}\licenses"
+  RMDir "${V052INFO}"
+  !undef V052INFO
   ; Both editions shipped in 0.5.1. Only remove that version's known metadata.
   !define V051INFO "$INSTDIR\runtime\Lib\site-packages\mempalace_evolve-0.5.1.dist-info"
   Delete "${V051INFO}\entry_points.txt"

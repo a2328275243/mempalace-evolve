@@ -48,6 +48,21 @@ def _db(store):
                 message TEXT NOT NULL, changes TEXT NOT NULL, undone INTEGER DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS runs_wing ON runs(wing, time);
+            CREATE TABLE IF NOT EXISTS projects(
+                wing TEXT PRIMARY KEY, strict INTEGER NOT NULL DEFAULT 0,
+                created TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS desktop_selection(
+                slot INTEGER PRIMARY KEY CHECK(slot=1), wing TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS checkpoints(
+                wing TEXT PRIMARY KEY, revision TEXT NOT NULL, saved_at TEXT NOT NULL,
+                fields TEXT NOT NULL, origin TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS usage_counts(
+                wing TEXT NOT NULL, key TEXT NOT NULL, retrievals INTEGER NOT NULL DEFAULT 0,
+                injections INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(wing,key)
+            );
         """)
         with db:
             yield db
@@ -109,6 +124,9 @@ def forgetting(store, keys):
             "DELETE FROM versions WHERE wing=? AND key=? AND archived=''",
             [(store.wing, key) for key in keys],
         )
+        db.executemany(
+            "DELETE FROM usage_counts WHERE wing=? AND key=?", [(store.wing, key) for key in keys]
+        )
         yield
 
 
@@ -135,18 +153,29 @@ def _history(store, key):
 
 
 def _unique(store, body, room, exclude=None):
-    _check(
-        not any(
-            k != exclude and text == body and meta.get("room", "general") == room
-            for k, text, meta in store._records()
-        ),
-        "分类中已有相同的记忆。请先调整现有内容或分类，避免重复或覆盖。",
+    candidates = store.collection.get(
+        where={"$and": [{"wing": store.wing}, {"room": room}]},
+        where_document={"$contains": body},
+        include=["documents", "metadatas"],
     )
+    chain_ids = None
+    for k, text, meta in zip(candidates["ids"], candidates["documents"], candidates["metadatas"]):
+        if k == exclude or text != body or is_expired(meta):
+            continue
+        if exclude and meta.get("status") == "superseded":
+            from .review import timeline
+
+            if chain_ids is None:
+                chain_ids = {r["id"] for r in timeline(store.palace, exclude)}
+            if k in chain_ids:
+                continue
+        _check(False, "此分类已有相同内容的记忆。请先调整内容或分类。")
 
 
 def _revert(store, key, version):
     _check(type(version) is int, "请选择需要恢复的版本。")
     _, _, current = store._get(key)
+    _check(current.get("status") != "superseded", "请从“版本与反馈”恢复这条历史记录。")
     with _db(store) as db:
         old = db.execute(
             "SELECT * FROM versions WHERE wing=? AND key=? AND version=? AND archived=''",
@@ -158,10 +187,17 @@ def _revert(store, key, version):
     _unique(store, old["body"], meta.get("room", "general"), key)
     # Chroma merges metadata. Explicit nulls remove fields created after this version.
     meta.update({name: None for name in current if name not in meta})
-    meta["updated_at"] = _now()
+    from .core.authority import correct_metadata, count
+
+    meta["correction_count"] = count(current, "correction_count")
+    correct_metadata(meta)
+    meta["change_reason"] = "恢复版本"
     if is_expired(meta):
         meta["expire_at"] = None
     with editing(store, key, old["body"], meta, "恢复版本前"):
+        from .review import remove_derived
+
+        remove_derived(store.palace, [key])
         store.collection.update(ids=[key], documents=[old["body"]], metadatas=[meta])
     store.palace.advanced_query.index.invalidate([key])
     record_activity(store, "恢复历史版本", f"版本 {version}")
@@ -301,6 +337,7 @@ def _storage_bytes(root):
 
 
 def _dashboard(store):
+    from .workspace import strict_wings
     from .desktop import _item
 
     now = date.today()
@@ -345,6 +382,8 @@ def _dashboard(store):
     ]
     size = _storage_bytes(store.palace.path)
     return {
+        "wing": store.wing,
+        "strict": store.wing in strict_wings(store.palace.path),
         "count": sum(rooms.values()),
         "favorites": favorites,
         "trash": trash_count,
@@ -358,7 +397,6 @@ def _dashboard(store):
         "trend": trend,
         "recent": recent[:5],
         "activity": activity,
-        "wing": store.wing,
     }
 
 

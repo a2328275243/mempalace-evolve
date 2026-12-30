@@ -170,6 +170,12 @@ def find_compress_candidates(collection, compress_after_days: int = 60) -> dict:
 
         for i, doc_id in enumerate(batch["ids"]):
             meta = batch["metadatas"][i]
+            if (
+                meta.get("versioned")
+                or meta.get("status") == "superseded"
+                or meta.get("verification") in ("rejected", "confirmed", "pending", "unconfirmed")
+            ):
+                continue
             access_str = meta.get("last_accessed") or meta.get("filed_at", "")
             if not access_str:
                 continue
@@ -438,7 +444,12 @@ def find_ttl_expired(
                 continue
             room = meta.get("room", "general")
 
-            if room in protected_rooms:
+            if (
+                room in protected_rooms
+                or meta.get("versioned")
+                or meta.get("status") == "superseded"
+                or meta.get("verification") == "confirmed"
+            ):
                 continue
 
             access_str = meta.get("last_accessed") or meta.get("filed_at", "")

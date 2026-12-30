@@ -99,7 +99,7 @@ def _analyze(records):
         key, text, meta = record
         room = meta.get("room", "general")
         normalized = unicodedata.normalize("NFC", text.strip())
-        recalled = _number(meta.get("recall_count"))
+        recalled = max(_number(meta.get("recall_count")), _number(meta.get("useful_count")))
         accessed = _local_date(meta.get("last_accessed") or meta.get("filed_at"))
         days = (date.today() - accessed).days if accessed else 0
         fact = _FACT.fullmatch(text.strip())
@@ -108,7 +108,11 @@ def _analyze(records):
             yield _proposal(record, "expired", "已过期", "已超过有效期，检索不会返回这条记忆。")
         elif meta.get("favorite"):
             yield _proposal(record, "favorite", "优先收藏", "已收藏，检索时提高优先级。", 0.9)
-        elif originals[room, normalized] != key:
+        elif (
+            originals[room, normalized] != key
+            and not meta.get("versioned")
+            and meta.get("status") != "superseded"
+        ):
             yield _proposal(
                 record, "duplicate", "重复记忆", "同分类已有相同内容，优先保留收藏或较新的记录。"
             )
@@ -126,7 +130,11 @@ def _analyze(records):
             )
         elif recalled >= 3:
             yield _proposal(
-                record, "frequent", "常用记忆", f"已被召回 {int(recalled)} 次，提高优先级。", 0.8
+                record,
+                "frequent",
+                "常用记忆",
+                f"已收获 {int(recalled)} 次有用反馈或复习记录，提高优先级。",
+                0.8,
             )
         elif days >= 90 or meta.get("status") == "stale":
             yield _proposal(

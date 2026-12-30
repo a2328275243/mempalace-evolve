@@ -4,7 +4,7 @@
 
 Windows 桌面、通过 `mempalace-mcp` 启动的 MCP 服务，以及通过 `mempalace serve` 或 `mempalace-server` 启动的 REST 服务，按当前系统用户和数据目录复用一个后台进程。首次请求时自动启动，最后一条连接断开后自动退出。无需安装系统服务或手动维护后台进程。
 
-让这些入口使用相同的 `MEMPALACE_PATH` 和 `MEMPALACE_WING`。Windows 发行包默认目录为 `%LOCALAPPDATA%\MemPalace Evolve\Data`，默认分组为 `global`。在桌面端刷新列表即可查看其他客户端刚写入的内容。不同分组仍然遵循原有 SDK 的知识图谱与程序性记忆共享规则，需要私有隔离时请使用不同的数据目录。
+让这些入口使用相同的 `MEMPALACE_PATH` 和 `MEMPALACE_WING`。Windows 发行包默认目录为 `%LOCALAPPDATA%\MemPalace Evolve\Data`，默认分组为 `global`。在桌面端刷新列表即可查看其他客户端刚写入的内容。严格隔离分组使用独立图谱，并关闭双向共享。桌面切换分组后，已连接的其他客户端不随之切换。不同信任主体请使用不同的数据目录和系统权限。
 
 服务按顺序处理读写和维护请求。Windows 使用本机命名管道，macOS 和 Linux 使用当前用户私有目录中的 Unix 域套接字。通信使用有大小限制的 JSON 消息与标准库的双向认证。服务不会为此新开 TCP 端口。主动开启的 REST 服务仍使用它自己的监听地址和密钥配置。
 

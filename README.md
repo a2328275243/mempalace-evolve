@@ -36,18 +36,20 @@
 
 **[Download for Windows x64](https://github.com/a2328275243/mempalace-evolve/releases/latest)** · [简体中文](README.zh-CN.md)
 
-![Local Chinese retrieval with evidence and reranking, sample notes](docs/windows-search.png)
+![Desktop project handoff and context preview with fictional notes](docs/windows-handoff.png)
 
-Version 0.5.2 protects small changes to facts across sessions. Use `recall`
-to inspect a record, `revise` to correct it with a check against its last known
-content, and `context_for` to get focused project context. Desktop edits keep
-version history. Both Windows editions include offline BGE, MiniLM and
-BM25. Full adds adaptive deep reranking of up to 12 candidates. Lite skips
-the cross-encoder for a smaller download. The default is hybrid search.
-Chinese document vectors are cached locally across restarts. You can clear
-the cache in Settings without deleting notes.
+**v0.5.3** restores project state across sessions. Save a handoff, review
+conflicting claims, and reinstate previous decisions without losing their
+history. Explicit feedback and retrieval counts are tracked separately.
+The Windows project switcher can isolate both notes and the graph.
 
-[Memory updates and context](docs/continuity.md) · [Evaluation](benchmarks/QUALITY.md) · [Local cache](docs/vector-cache.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
+[Windows downloads](https://github.com/a2328275243/mempalace-evolve/releases/latest) · [Project guide](docs/project-memory.md) · [Long-term evaluation](benchmarks/LONG_MEMORY.md)
+
+Both Windows editions use the same offline MiniLM, Chinese BGE and BM25.
+Full adds adaptive reranking with the existing mMARCO cross-encoder. The
+default is hybrid search. No additional language model is required.
+
+[Context and corrections](docs/continuity.md) · [Local cache](docs/vector-cache.md) · [Chinese encoder](docs/chinese-model.md) · [BM25](docs/bm25.md) · [Reranker](docs/reranker.md)
 
 ![Windows desktop dashboard with sample data](docs/windows-dashboard.png)
 
@@ -192,9 +194,10 @@ for batch, lifecycle, review, graph, and export routes.
 | `ttl` | Lifetime in seconds for temporary information | Use it for volatile context, not core decisions |
 | `evolve()` | Scores, promotes, and cleans stored context | Run after a meaningful session or on a schedule |
 
-The knowledge graph and procedural memories are shared across wings in the
-same directory. The `errors` and `error_patterns` rooms default to procedural
-memory. Give unrelated users separate palace directories.
+Ordinary wings can share graph relationships and related procedural notes.
+The `errors` and `error_patterns` rooms default to procedural memory.
+Strict projects opt out in both directions and use independent graphs.
+Keep separate directories and OS permissions for separate trust domains.
 
 ## A Durable Memory Workflow
 

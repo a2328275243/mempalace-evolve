@@ -15,6 +15,7 @@ from mempalace_evolve.core.lifecycle import is_expired
 from mempalace_evolve.core.vector_cache import VectorCache
 from mempalace_evolve.core.intent import semantic_view
 from mempalace_evolve.core.evidence import context_reason, historical
+from mempalace_evolve.core import authority as auth
 from mempalace_evolve.core.zh_encoder import get_encoder
 from mempalace_evolve.exceptions import ValidationError
 
@@ -88,7 +89,11 @@ def _cross_rank(query, rows, records, cache):
         # not a probability and never replaces the exact-match evidence.
         pair = 0.5 + 0.5 * math.tanh(logit / 6.0)
         features = row.get("features", {})
-        adjustment = features.get("intent", 0.0) + features.get("status_adjustment", 0.0)
+        adjustment = (
+            features.get("intent", 0.0)
+            + features.get("status_adjustment", 0.0)
+            + features.get("trust", 0.0)
+        )
         # Repeating the question inside a disqualified proposal can give
         # that proposal a very high pair score despite its scope mismatch.
         if features.get("scope", 0.0) <= -0.35 and not features.get("phrase"):
@@ -103,6 +108,7 @@ def eligible(
     wing,
     *,
     shared=False,
+    private_wings=(),
     query=None,
     active_only=False,
     room=None,
@@ -114,8 +120,9 @@ def eligible(
 ):
     """Apply scope, expiry and user constraints before computing IDF or ranking."""
     scope = {"wing": wing}
+    shared = shared and wing not in private_wings
     if shared:
-        scope = {"$or": [scope, {"memory_type": "procedural"}]}
+        scope = {"$or": [scope, {"memory_type": "procedural"}, {"share_policy": "shared"}]}
     clauses = [scope]
     if room:
         clauses.append({"room": room})
@@ -128,16 +135,26 @@ def eligible(
     records = []
     relevant = shared_matcher(query) if shared and query else None
     for key, text, meta in zip(batch["ids"], batch["documents"], batch["metadatas"]):
-        if not meta or is_expired(meta) or not text:
+        if not meta or is_expired(meta) or not text or auth.state(meta) == "rejected":
             continue
         if active_only and (
             meta.get("status") in ("superseded", "stale") or meta.get("stale") is True
         ):
             continue
-        if meta.get("wing") != wing and not (shared and meta.get("memory_type") == "procedural"):
-            continue
-        if meta.get("wing") != wing and relevant and not relevant(text):
-            continue
+        if meta.get("wing") != wing:
+            policy = meta.get("share_policy", "inherit")
+            if (
+                not shared
+                or meta.get("wing") in private_wings
+                or not (
+                    policy == "shared"
+                    or (policy == "inherit" and meta.get("memory_type") == "procedural")
+                )
+                or auth.state(meta) in auth.BLOCKED
+                or not relevant
+                or not relevant(text)
+            ):
+                continue
         labels = [
             t.strip() for t in str(meta.get("tags", "")).replace("，", ",").split(",") if t.strip()
         ]

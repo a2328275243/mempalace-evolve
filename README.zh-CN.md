@@ -6,18 +6,22 @@
 
 **[下载最新版本](https://github.com/a2328275243/mempalace-evolve/releases/latest)**
 
-![中文混合检索和深度重排，使用示例数据](docs/windows-search.png)
+**[下载 Windows 10 / 11 x64 最新版](https://github.com/a2328275243/mempalace-evolve/releases/latest)** · [项目管理与接入指南](docs/project-memory.md) · [长期记忆评测](benchmarks/LONG_MEMORY.md)
 
-Windows 10 / 11 x64 用户可以下载 `Setup.exe` 安装版，或完整解压 `Portable.zip`
-后双击 `MemPalace.exe`。完整版和 Lite 均内置 Python、MiniLM、中文 BGE 与 BM25，可离线使用。需要深度重排请选择完整版，想减小下载体积请选择 Lite。
+## v0.5.3 让 AI 接着上次的工作继续
 
-## v0.5.2 让 AI 在下一次会话读到正确的记忆
+![项目交接与下次会话预览，使用虚构数据](docs/windows-handoff.png)
 
-同一项目尽量沿用固定分组。两条内容很像但条件不同的事实可以分别保存。用户改变主意时，桌面上编辑原记录即可保留版本历史。通过 AI 客户端操作时，先用 `recall` 核对原文和 ID，再用 `revise` 更正。旧内容已经被修改时，系统会拒绝覆盖。
+1. 点击左上角项目名，新建或切换项目。新建时可使用独立图谱，关闭跨项目记忆共享。
+2. 在“项目交接”里保存目标、进度、决定、约束和下一步。右侧可以预览 AI 实际会收到的内容。
+3. 在“待确认”里核对冲突和推测。选择“版本与反馈”可恢复旧决定、标记有用或否定记忆。
+4. 通过“AI 客户端”核对项目配置，确认后重启客户端。新会话可调用 `resume_project`，或用 `context_for` 查询“继续上次的项目”。客户端需要启用并实际调用记忆工具。
 
-新会话可用 `context_for` 获取当前项目的相关上下文。它可能返回空内容，也可能将证据较弱的片段标为「相关线索」。重要结论仍需核对原文。[跨会话使用和边界](docs/continuity.md)
+完整版和 Lite 均内置 Python、MiniLM、中文 BGE 和 BM25，可离线使用。完整版多一个深度重排模型。本次没有增加新模型。请先备份并关闭旧客户端，免安装版请解压至新目录，双击 `MemPalace.exe`。
 
 ## 中文检索
+
+![检索与版本入口，使用虚构数据](docs/windows-search.png)
 
 | 想做什么 | 搜索方式 |
 |---|---|
@@ -160,9 +164,9 @@ pip install -e ".[mcp]"
 - `MEMPALACE_PATH`：控制记忆数据库的存储位置
 - `MEMPALACE_WING`：指定项目分组，例如每个项目一个 wing
 
-同一数据目录下的各个 wing 共享知识图谱和程序性记忆。
+普通分组可以共用图谱与相关排错经验。开启严格隔离后，项目使用自己的图谱，关闭双向跨项目共享。
 `errors` 和 `error_patterns` 房间默认存储程序性记忆。
-需要严格隔离时，请为不同项目或用户分别设置 `MEMPALACE_PATH`。
+不同信任主体应使用各自的系统权限，并分别设置 `MEMPALACE_PATH`。
 
 ---
 

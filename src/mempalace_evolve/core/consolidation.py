@@ -94,6 +94,14 @@ def identify_duplicates(drawers, threshold=0.95):
     # 按文本长度分桶；比较相邻桶，避免 49/50 这类边界长度漏检。
     buckets: dict[int, list] = {}
     for d in drawers:
+        meta = d.get("metadata") or {}
+        # A→B→A contains two identical texts at distinct points in time.
+        if (
+            meta.get("versioned")
+            or meta.get("status") == "superseded"
+            or meta.get("verification") in ("rejected", "unconfirmed", "pending")
+        ):
+            continue
         doc = d.get("document", "")
         if not doc:
             continue
@@ -117,7 +125,15 @@ def identify_duplicates(drawers, threshold=0.95):
                 # Equal wording in different projects or rooms is not redundant.
                 if any(
                     (d1.get("metadata") or {}).get(field) != (d2.get("metadata") or {}).get(field)
-                    for field in ("wing", "room")
+                    for field in (
+                        "wing",
+                        "room",
+                        "fact_scope",
+                        "fact_key",
+                        "source_type",
+                        "verification",
+                        "share_policy",
+                    )
                 ):
                     continue
                 pair_key = tuple(sorted((id(d1), id(d2))))
@@ -350,12 +366,23 @@ def merge_similar_drawers(collection, duplicates, dry_run=True, *, kg=None, inva
 
 def update_knowledge_graph(drawers, kg: KnowledgeGraph, *, dry_run=False):
     """从今日记忆更新知识图谱"""
-    updated = []
+    from mempalace_evolve.core import authority
 
-    for d in drawers:
+    updated = []
+    rows = [
+        {
+            "id": d.get("id", ""),
+            "content": d.get("document", ""),
+            "metadata": d.get("metadata") or {},
+        }
+        for d in drawers
+    ]
+    authority.annotate(rows)
+    for d, row in zip(drawers, rows):
         content = d.get("document", "")
         meta = d.get("metadata", {})
-
+        if row["review"] in authority.BLOCKED or meta.get("share_policy") == "private":
+            continue
         # 简单的实体关系提取（实际应该用 NLP）
         # 示例：检测 "X 使用 Y" 模式
         if "使用" in content:
@@ -372,6 +399,7 @@ def update_knowledge_graph(drawers, kg: KnowledgeGraph, *, dry_run=False):
                             obj=obj,
                             valid_from=meta.get("filed_at"),
                             source_closet=d.get("id"),
+                            source_file="auto-consolidation",
                         )
                     updated.append(f"{subject} uses {obj}")
 
